@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<section>
+  <h2>登入</h2>
+  <form method="post">
+    <p><input name="email" type="email" placeholder="Email" required></p>
+    <p><input name="password" type="password" placeholder="密碼" required></p>
+    <p>身分:
+      <label><input type="radio" name="role" value="passenger" checked> 乘客</label>
+      <label><input type="radio" name="role" value="driver"> 司機</label></p>
+    <button>登入</button>
+  </form>
+</section>
+{% endblock %}

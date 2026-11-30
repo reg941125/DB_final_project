@@ -1,0 +1,294 @@
+import functools
+from dotenv import load_dotenv
+import psycopg
+from pathlib import Path
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request,
+                   session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import db as dbm
+from . import services as svc
+
+# Demo places (lat, lng) so users don't have to type coordinates.
+PLACES = {
+    "台大正門": (25.0173, 121.5398),
+    "公館捷運站": (25.0147, 121.5340),
+    "台北 101": (25.0340, 121.5645),
+    "台北車站": (25.0478, 121.5170),
+    "松山機場": (25.0697, 121.5522),
+    "南港展覽館": (25.0553, 121.6176),
+}
+
+
+def create_app(database_url=None):
+    load_dotenv()
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "dev-change-me"
+    app.config["DATABASE_URL"] = database_url or dbm.default_url()
+    app.teardown_appcontext(dbm.close_db)
+    app.jinja_env.globals.update(PLACES=PLACES)
+
+    dbm.ensure_database(app.config["DATABASE_URL"])
+    if not dbm.table_exists(app.config["DATABASE_URL"]):
+        dbm.init_db(app.config["DATABASE_URL"])
+
+    # ---------- helpers ----------
+    def login_required(role):
+        def deco(f):
+            @functools.wraps(f)
+            def wrapper(*a, **kw):
+                if session.get("role") != role or "user_id" not in session:
+                    return redirect(url_for("login"))
+                return f(*a, **kw)
+            return wrapper
+        return deco
+
+    def place(prefix):
+        """Read (lat,lng) from a preset select or custom fields."""
+        name = request.form.get(prefix + "_place")
+        if name in PLACES:
+            return PLACES[name]
+        try:
+            return float(request.form[prefix + "_lat"]), float(request.form[prefix + "_lng"])
+        except (KeyError, ValueError):
+            raise svc.ServiceError("請選擇地點或輸入正確的經緯度")
+
+    def guarded(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except svc.ServiceError as e:
+            flash(str(e), "error")
+        except psycopg.IntegrityError as e:
+            flash(f"資料不符合限制:{e}", "error")
+
+    @app.route("/")
+    def index():
+        return render_template("index.html")
+
+    # ---------- auth ----------
+    @app.route("/register", methods=["GET", "POST"])
+    def register():
+        if request.method == "POST":
+            f = request.form
+            roles = f.getlist("roles")
+            if not roles:
+                flash("請至少選擇一種身分", "error")
+                return render_template("register.html")
+            if "driver" in roles and not f.get("license_no", "").strip():
+                flash("司機需填寫駕照號碼", "error")
+                return render_template("register.html")
+            db = dbm.get_db()
+            try:
+                db.execute("BEGIN")
+                uid = db.execute(
+                    """INSERT INTO app_user(phone_number,email,name,password)
+                       VALUES (%s,%s,%s,%s) RETURNING user_id""",
+                    (f["phone"], f.get("email") or None, f["name"],
+                     generate_password_hash(f["password"]))).fetchone()["user_id"]
+                if "passenger" in roles:
+                    db.execute("INSERT INTO passenger(user_id) VALUES (%s)", (uid,))
+                if "driver" in roles:
+                    db.execute("INSERT INTO driver(user_id, license_no) VALUES (%s,%s)",
+                               (uid, f["license_no"].strip()))
+                db.execute("COMMIT")
+            except psycopg.IntegrityError:
+                db.execute("ROLLBACK")
+                flash("Email 或駕照號碼已被使用", "error")
+                return render_template("register.html")
+            flash("註冊成功,請登入", "ok")
+            return redirect(url_for("login"))
+        return render_template("register.html")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            db = dbm.get_db()
+            role = request.form.get("role")
+            u = db.execute("SELECT * FROM app_user WHERE email=%s", (request.form["email"],)).fetchone()
+            if (u and role in ("passenger", "driver")
+                    and check_password_hash(u["password"], request.form["password"])
+                    and db.execute(f"SELECT 1 FROM {role} WHERE user_id=%s", (u["user_id"],)).fetchone()):
+                session.clear()
+                session.update(user_id=u["user_id"], role=role, name=u["name"])
+                return redirect(url_for(role))
+            flash("帳號、密碼或身分錯誤", "error")
+        return render_template("login.html")
+
+    @app.route("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("index"))
+
+    # ---------- passenger ----------
+    @app.route("/passenger")
+    @login_required("passenger")
+    def passenger():
+        db, uid = dbm.get_db(), session["user_id"]
+        active = svc.active_request(db, uid)
+        info = None
+        if active:
+            info = {"req": active}
+            info["notified"] = db.execute(
+                "SELECT COUNT(*) AS n FROM dispatch_notification WHERE request_id=%s",
+                (active["request_id"],)).fetchone()["n"]
+            info["trip"] = db.execute(
+                """SELECT t.*, u.name AS driver_name, u.phone_number AS driver_phone,
+                          v.brand, v.model, v.color, dl.latitude AS dlat, dl.longitude AS dlng
+                   FROM trip t JOIN app_user u ON u.user_id = t.driver_id
+                   JOIN vehicle v ON v.license_plate = t.license_plate
+                   LEFT JOIN driver_location dl ON dl.driver_id = t.driver_id
+                   WHERE t.request_id=%s""", (active["request_id"],)).fetchone()
+        # nearby available drivers around a chosen point (default: first preset)
+        try:
+            nlat, nlng = float(request.args["lat"]), float(request.args["lng"])
+        except (KeyError, ValueError):
+            nlat, nlng = next(iter(PLACES.values()))
+        nearby = []
+        for r in range(1, svc.MAX_RINGS + 1):
+            nearby = svc.available_drivers_in_disk(db, nlat, nlng, r)
+            if nearby:
+                break
+        nearby = [{"lat": d["latitude"], "lng": d["longitude"],
+                   "km": svc.haversine_km(nlat, nlng, d["latitude"], d["longitude"]),
+                   "cell": svc.cell(d["latitude"], d["longitude"])} for d in nearby]
+        history = db.execute(
+            """SELECT r.*, t.trip_id, t.status AS trip_status, t.start_time, t.end_time, t.fare,
+                      t.license_plate, u.name AS driver_name,
+                      (SELECT payment_type||' / '||payment_status FROM payment p
+                         WHERE p.trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1) AS pay_info,
+                      EXISTS(SELECT 1 FROM payment p WHERE p.trip_id=t.trip_id
+                             AND p.payment_status='succeeded') AS paid,
+                      EXISTS(SELECT 1 FROM rating g WHERE g.trip_id=t.trip_id
+                             AND g.type='passenger') AS rated
+               FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
+               LEFT JOIN app_user u ON u.user_id=t.driver_id
+               WHERE r.passenger_id=%s ORDER BY r.request_id DESC""", (uid,)).fetchall()
+        return render_template("passenger.html", active=info, nearby=nearby,
+                               near=(nlat, nlng), history=history)
+
+    @app.post("/passenger/request")
+    @login_required("passenger")
+    def p_request():
+        def go():
+            plat, plng = place("pickup")
+            dlat, dlng = place("dest")
+            svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng)
+        guarded(go)
+        return redirect(url_for("passenger"))
+
+    @app.post("/passenger/cancel/<int:rid>")
+    @login_required("passenger")
+    def p_cancel(rid):
+        guarded(svc.cancel_request, dbm.get_db(), session["user_id"], rid)
+        return redirect(url_for("passenger"))
+
+    @app.post("/passenger/pay/<int:tid>")
+    @login_required("passenger")
+    def p_pay(tid):
+        guarded(svc.pay, dbm.get_db(), session["user_id"], tid, request.form.get("type"))
+        return redirect(url_for("passenger"))
+
+    @app.post("/passenger/rate/<int:tid>")
+    @login_required("passenger")
+    def p_rate(tid):
+        guarded(svc.rate, dbm.get_db(), session["user_id"], "passenger", tid,
+                int(request.form.get("score", 0)), request.form.get("comment", ""))
+        return redirect(url_for("passenger"))
+
+    # ---------- driver ----------
+    @app.route("/driver")
+    @login_required("driver")
+    def driver():
+        db, uid = dbm.get_db(), session["user_id"]
+        me = db.execute("SELECT * FROM driver WHERE user_id=%s", (uid,)).fetchone()
+        loc = db.execute("SELECT * FROM driver_location WHERE driver_id=%s", (uid,)).fetchone()
+        vehicles = db.execute("SELECT * FROM vehicle WHERE driver_id=%s", (uid,)).fetchall()
+        offers = db.execute(
+            """SELECT r.*, n.notified_at, u.name AS passenger_name
+               FROM dispatch_notification n JOIN ride_request r USING(request_id)
+               JOIN app_user u ON u.user_id = r.passenger_id
+               WHERE n.driver_id=%s AND n.response_status='pending' AND r.status='pending'
+               ORDER BY n.notified_at""", (uid,)).fetchall()
+        current = db.execute(
+            """SELECT t.trip_id, t.status, t.fare, r.pickup_latitude, r.pickup_longitude,
+                      r.destination_latitude, r.destination_longitude,
+                      u.name AS passenger_name, u.phone_number AS passenger_phone
+               FROM trip t JOIN ride_request r USING(request_id)
+               JOIN app_user u ON u.user_id = r.passenger_id
+               WHERE t.driver_id=%s AND t.status IN ('assigned','arrived','ongoing')""",
+            (uid,)).fetchone()
+        history = db.execute(
+            """SELECT t.*, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
+                      r.destination_longitude, u.name AS passenger_name,
+                      EXISTS(SELECT 1 FROM rating g WHERE g.trip_id=t.trip_id
+                             AND g.type='driver') AS rated
+               FROM trip t JOIN ride_request r USING(request_id)
+               JOIN app_user u ON u.user_id=r.passenger_id
+               WHERE t.driver_id=%s ORDER BY t.trip_id DESC""", (uid,)).fetchall()
+        reviews = db.execute(
+            """SELECT g.*, u.name AS passenger_name FROM rating g JOIN trip t USING(trip_id)
+               JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
+               WHERE t.driver_id=%s AND g.type='passenger' ORDER BY g.created_at DESC""",
+            (uid,)).fetchall()
+        avg = db.execute(
+            """SELECT AVG(g.score) AS a FROM rating g JOIN trip t USING(trip_id)
+               WHERE t.driver_id=%s AND g.type='passenger'""", (uid,)).fetchone()["a"]
+        return render_template("driver.html", me=me, loc=loc, vehicles=vehicles, offers=offers,
+                               current=current, history=history, reviews=reviews, avg=avg)
+
+    @app.post("/driver/status")
+    @login_required("driver")
+    def d_status():
+        guarded(svc.set_driver_status, dbm.get_db(), session["user_id"], request.form.get("to"))
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/location")
+    @login_required("driver")
+    def d_location():
+        def go():
+            lat, lng = place("loc")
+            svc.update_location(dbm.get_db(), session["user_id"], lat, lng)
+        guarded(go)
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/vehicle")
+    @login_required("driver")
+    def d_vehicle_add():
+        f = request.form
+        guarded(lambda: dbm.get_db().execute(
+            "INSERT INTO vehicle(license_plate,driver_id,brand,model,color) VALUES (%s,%s,%s,%s,%s)",
+            (f["plate"].strip(), session["user_id"], f["brand"], f["model"], f["color"])))
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/vehicle/<plate>")
+    @login_required("driver")
+    def d_vehicle_edit(plate):
+        f = request.form
+        guarded(lambda: dbm.get_db().execute(
+            "UPDATE vehicle SET brand=%s, model=%s, color=%s WHERE license_plate=%s AND driver_id=%s",
+            (f["brand"], f["model"], f["color"], plate, session["user_id"])))
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/respond/<int:rid>")
+    @login_required("driver")
+    def d_respond(rid):
+        accept = request.form.get("action") == "accept"
+        guarded(svc.respond, dbm.get_db(), session["user_id"], rid, accept,
+                request.form.get("plate"))
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/trip/<int:tid>/advance")
+    @login_required("driver")
+    def d_advance(tid):
+        guarded(svc.advance_trip, dbm.get_db(), session["user_id"], tid)
+        return redirect(url_for("driver"))
+
+    @app.post("/driver/rate/<int:tid>")
+    @login_required("driver")
+    def d_rate(tid):
+        guarded(svc.rate, dbm.get_db(), session["user_id"], "driver", tid,
+                int(request.form.get("score", 0)), request.form.get("comment", ""))
+        return redirect(url_for("driver"))
+
+    return app

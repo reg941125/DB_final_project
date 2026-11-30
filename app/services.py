@@ -1,0 +1,267 @@
+"""Business logic: H3 matching, dispatch, trip lifecycle, payment, rating."""
+import math
+import h3
+
+H3_RES = 8            # ~0.7 km^2 hexagons
+MAX_RINGS = 3         # search up to ring 3 (37 cells)
+BASE_FARE = 70
+PER_KM = 15
+
+NEXT_TRIP_STATUS = {"assigned": "arrived", "arrived": "ongoing", "ongoing": "completed"}
+
+
+class ServiceError(Exception):
+    pass
+
+
+def cell(lat, lng):
+    return h3.latlng_to_cell(float(lat), float(lng), H3_RES)
+
+
+def haversine_km(lat1, lng1, lat2, lng2):
+    lat1, lng1, lat2, lng2 = map(float, (lat1, lng1, lat2, lng2))
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0088 * 2 * math.asin(math.sqrt(a))
+
+
+def estimate_fare(plat, plng, dlat, dlng):
+    return round(BASE_FARE + PER_KM * haversine_km(plat, plng, dlat, dlng), 2)
+
+
+def check_coord(lat, lng):
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise ServiceError("經緯度超出範圍")
+
+
+# ---------- drivers ----------
+def available_drivers_in_disk(db, lat, lng, radius):
+    """Available drivers whose current H3 cell lies within `radius` rings of (lat,lng)."""
+    disk = set(h3.grid_disk(cell(lat, lng), radius))
+    rows = db.execute(
+        """SELECT d.user_id, dl.latitude, dl.longitude
+           FROM driver d JOIN driver_location dl ON dl.driver_id = d.user_id
+           WHERE d.status = 'available'
+             AND EXISTS (SELECT 1 FROM vehicle v WHERE v.driver_id = d.user_id)"""
+    ).fetchall()
+    return [r for r in rows if cell(r["latitude"], r["longitude"]) in disk]
+
+
+def set_driver_status(db, driver_id, status):
+    if status not in ("online", "offline"):
+        raise ServiceError("無效狀態")
+    cur = db.execute("SELECT status FROM driver WHERE user_id=%s", (driver_id,)).fetchone()
+    if cur["status"] == "busy":
+        raise ServiceError("執行行程中,無法切換上下線")
+    new = "available" if status == "online" else "offline"
+    if new == "available":
+        has_loc = db.execute("SELECT 1 FROM driver_location WHERE driver_id=%s", (driver_id,)).fetchone()
+        has_car = db.execute("SELECT 1 FROM vehicle WHERE driver_id=%s", (driver_id,)).fetchone()
+        if not has_loc:
+            raise ServiceError("請先更新目前位置")
+        if not has_car:
+            raise ServiceError("請先登記至少一輛車輛")
+    db.execute("UPDATE driver SET status=%s WHERE user_id=%s", (new, driver_id))
+
+
+def update_location(db, driver_id, lat, lng):
+    check_coord(lat, lng)
+    db.execute(
+        """INSERT INTO driver_location(driver_id, latitude, longitude, updated_at)
+           VALUES (%s,%s,%s,LOCALTIMESTAMP(0))
+           ON CONFLICT(driver_id) DO UPDATE SET latitude=excluded.latitude,
+             longitude=excluded.longitude, updated_at=excluded.updated_at""",
+        (driver_id, lat, lng),
+    )
+
+
+# ---------- ride requests / dispatch ----------
+def active_request(db, passenger_id):
+    return db.execute(
+        """SELECT r.* FROM ride_request r LEFT JOIN trip t ON t.request_id = r.request_id
+           WHERE r.passenger_id=%s AND (r.status='pending'
+              OR (r.status='matched' AND t.status IN ('assigned','arrived','ongoing')))
+           ORDER BY r.request_id DESC LIMIT 1""",
+        (passenger_id,),
+    ).fetchone()
+
+
+def create_request(db, passenger_id, plat, plng, dlat, dlng):
+    check_coord(plat, plng)
+    check_coord(dlat, dlng)
+    db.execute("BEGIN")
+    try:
+        # lock the passenger row so two concurrent requests cannot both pass the check
+        db.execute("SELECT 1 FROM passenger WHERE user_id=%s FOR UPDATE", (passenger_id,))
+        if active_request(db, passenger_id):
+            raise ServiceError("您已有一筆尚未完成的叫車請求")
+        fare = estimate_fare(plat, plng, dlat, dlng)
+        rid = db.execute(
+            """INSERT INTO ride_request(passenger_id, pickup_latitude, pickup_longitude,
+               destination_latitude, destination_longitude, estimated_fare)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING request_id""",
+            (passenger_id, plat, plng, dlat, dlng, fare),
+        ).fetchone()["request_id"]
+        expand_search(db, rid)
+        db.execute("COMMIT")
+        return rid
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+def expand_search(db, request_id):
+    """Notify not-yet-notified available drivers, ring by ring (1..MAX_RINGS).
+    Drivers that already received (and rejected) this request are never re-notified.
+    If nobody is left within the max range, the request becomes 'unavailable'."""
+    req = db.execute("SELECT * FROM ride_request WHERE request_id=%s", (request_id,)).fetchone()
+    notified = {r["driver_id"] for r in db.execute(
+        "SELECT driver_id FROM dispatch_notification WHERE request_id=%s", (request_id,))}
+    for radius in range(1, MAX_RINGS + 1):
+        cands = [d for d in available_drivers_in_disk(
+            db, req["pickup_latitude"], req["pickup_longitude"], radius)
+            if d["user_id"] not in notified]
+        if cands:
+            for d in cands:
+                db.execute("INSERT INTO dispatch_notification(request_id, driver_id) VALUES (%s,%s)",
+                           (request_id, d["user_id"]))
+            return True
+    db.execute("UPDATE ride_request SET status='unavailable' WHERE request_id=%s", (request_id,))
+    return False
+
+
+def respond(db, driver_id, request_id, accept, license_plate=None):
+    db.execute("BEGIN")
+    try:
+        # row lock: only one driver can win the request, others see it as already taken
+        req = db.execute("SELECT * FROM ride_request WHERE request_id=%s FOR UPDATE",
+                         (request_id,)).fetchone()
+        n = db.execute(
+            "SELECT * FROM dispatch_notification WHERE request_id=%s AND driver_id=%s",
+            (request_id, driver_id)).fetchone()
+        if not n or n["response_status"] != "pending" or req["status"] != "pending":
+            raise ServiceError("此請求已無法回應(已被承接、取消或失敗)")
+        if not accept:
+            db.execute("""UPDATE dispatch_notification SET response_status='rejected',
+                          responded_at=LOCALTIMESTAMP(0)
+                          WHERE request_id=%s AND driver_id=%s""", (request_id, driver_id))
+            still = db.execute("""SELECT 1 FROM dispatch_notification
+                                  WHERE request_id=%s AND response_status='pending'""",
+                               (request_id,)).fetchone()
+            if not still:
+                expand_search(db, request_id)
+            db.execute("COMMIT")
+            return None
+        drv = db.execute("SELECT status FROM driver WHERE user_id=%s FOR UPDATE",
+                         (driver_id,)).fetchone()
+        if drv["status"] != "available":
+            raise ServiceError("您目前不具接單資格")
+        car = db.execute("SELECT 1 FROM vehicle WHERE license_plate=%s AND driver_id=%s",
+                         (license_plate, driver_id)).fetchone()
+        if not car:
+            raise ServiceError("請選擇您自己的車輛")
+        db.execute("""UPDATE dispatch_notification SET response_status='accepted',
+                      responded_at=LOCALTIMESTAMP(0)
+                      WHERE request_id=%s AND driver_id=%s""", (request_id, driver_id))
+        db.execute("""UPDATE dispatch_notification SET response_status='expired',
+                      responded_at=LOCALTIMESTAMP(0)
+                      WHERE request_id=%s AND response_status='pending'""", (request_id,))
+        db.execute("UPDATE ride_request SET status='matched' WHERE request_id=%s", (request_id,))
+        db.execute("UPDATE driver SET status='busy' WHERE user_id=%s", (driver_id,))
+        tid = db.execute(
+            """INSERT INTO trip(request_id, driver_id, license_plate, fare)
+               VALUES (%s,%s,%s,%s) RETURNING trip_id""",
+            (request_id, driver_id, license_plate, req["estimated_fare"])).fetchone()["trip_id"]
+        db.execute("COMMIT")
+        return tid
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+def cancel_request(db, passenger_id, request_id):
+    db.execute("BEGIN")
+    try:
+        req = db.execute("""SELECT * FROM ride_request WHERE request_id=%s AND passenger_id=%s
+                            FOR UPDATE""", (request_id, passenger_id)).fetchone()
+        if not req:
+            raise ServiceError("找不到請求")
+        trip = db.execute("SELECT * FROM trip WHERE request_id=%s", (request_id,)).fetchone()
+        if req["status"] == "pending":
+            db.execute("""UPDATE dispatch_notification SET response_status='expired',
+                          responded_at=LOCALTIMESTAMP(0)
+                          WHERE request_id=%s AND response_status='pending'""", (request_id,))
+        elif req["status"] == "matched" and trip and trip["status"] in ("assigned", "arrived"):
+            db.execute("UPDATE trip SET status='cancelled' WHERE trip_id=%s", (trip["trip_id"],))
+            db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (trip["driver_id"],))
+        else:
+            raise ServiceError("行程已開始或請求已結束,無法取消")
+        db.execute("""UPDATE ride_request SET status='cancelled',
+                      cancelled_at=LOCALTIMESTAMP(0) WHERE request_id=%s""", (request_id,))
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+# ---------- trip lifecycle ----------
+def advance_trip(db, driver_id, trip_id):
+    db.execute("BEGIN")
+    try:
+        t = db.execute("SELECT * FROM trip WHERE trip_id=%s AND driver_id=%s FOR UPDATE",
+                       (trip_id, driver_id)).fetchone()
+        if not t or t["status"] not in NEXT_TRIP_STATUS:
+            raise ServiceError("行程無法更新")
+        new = NEXT_TRIP_STATUS[t["status"]]
+        if new == "ongoing":
+            db.execute("UPDATE trip SET status=%s, start_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
+                       (new, trip_id))
+        elif new == "completed":
+            db.execute("UPDATE trip SET status=%s, end_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
+                       (new, trip_id))
+            db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (driver_id,))
+        else:
+            db.execute("UPDATE trip SET status=%s WHERE trip_id=%s", (new, trip_id))
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+# ---------- payment / rating ----------
+def pay(db, passenger_id, trip_id, ptype):
+    if ptype not in ("cash", "card", "mobile"):
+        raise ServiceError("無效付款方式")
+    db.execute("BEGIN")
+    try:
+        t = db.execute("""SELECT t.* FROM trip t JOIN ride_request r USING(request_id)
+                          WHERE t.trip_id=%s AND r.passenger_id=%s FOR UPDATE OF t""",
+                       (trip_id, passenger_id)).fetchone()
+        if not t or t["status"] != "completed":
+            raise ServiceError("僅能對已完成的行程付款")
+        if db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='succeeded'",
+                      (trip_id,)).fetchone():
+            raise ServiceError("此行程已付款")
+        db.execute("""INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
+                      VALUES (%s, LOCALTIMESTAMP(0), %s, 'succeeded', %s)""",
+                   (trip_id, t["fare"], ptype))
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+def rate(db, user_id, role, trip_id, score, comment):
+    if score not in range(1, 6):
+        raise ServiceError("評分需為 1~5")
+    t = db.execute("""SELECT t.driver_id, r.passenger_id, t.status FROM trip t
+                      JOIN ride_request r USING(request_id) WHERE t.trip_id=%s""", (trip_id,)).fetchone()
+    owner = t and (t["passenger_id"] if role == "passenger" else t["driver_id"])
+    if not t or owner != user_id or t["status"] != "completed":
+        raise ServiceError("僅能評價自己已完成的行程")
+    try:
+        db.execute("INSERT INTO rating(trip_id,type,score,comment) VALUES (%s,%s,%s,%s)",
+                   (trip_id, role, score, comment[:500]))
+    except Exception:
+        raise ServiceError("此行程您已評價過")

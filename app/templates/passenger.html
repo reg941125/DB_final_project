@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "macros.html" import place_input %}
+{% block body %}
+{% if active %}<meta http-equiv="refresh" content="8">{% endif %}
+
+<section>
+  <h2>目前叫車</h2>
+  {% if not active %}
+    <form method="post" action="{{ url_for('p_request') }}">
+      <p>{{ place_input('pickup', '上車地點') }}</p>
+      <p>{{ place_input('dest', '目的地') }}</p>
+      <p class="muted">車資 = 起跳價 {{ 70 }} + 每公里 {{ 15 }}(依直線距離,確認後固定)</p>
+      <button>提出叫車請求</button>
+    </form>
+  {% else %}
+    {% set r = active.req %}{% set t = active.trip %}
+    <p>請求 #{{ r.request_id }} <span class="tag">{{ r.status }}</span>
+       預估車資 <strong>${{ '%.0f'|format(r.estimated_fare) }}</strong></p>
+    {% if r.status == 'pending' %}
+      <p>已通知 {{ active.notified }} 位司機,等待承接…(頁面每 8 秒自動更新)</p>
+    {% elif t %}
+      <p>司機 <strong>{{ t.driver_name }}</strong>({{ t.driver_phone }})·
+         {{ t.color }} {{ t.brand }} {{ t.model }} · {{ t.license_plate }}</p>
+      <p>行程狀態:<span class="tag">{{ {'assigned':'司機前往上車地點','arrived':'司機已抵達','ongoing':'行程進行中'}[t.status] }}</span>
+         {% if t.dlat %}<span class="muted">司機位置 {{ t.dlat }}, {{ t.dlng }}</span>{% endif %}</p>
+    {% endif %}
+    {% if r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
+      <form class="inline" method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
+        <button>取消叫車</button></form>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section>
+  <h3>附近可接單司機</h3>
+  <form method="get">以
+    <select onchange="var v=this.value.split(',');this.form.lat.value=v[0];this.form.lng.value=v[1];this.form.submit()">
+      {% for n,(a,b) in PLACES.items() %}<option value="{{a}},{{b}}" {{ 'selected' if (a,b)==near }}>{{ n }}</option>{% endfor %}
+    </select>
+    <input type="hidden" name="lat" value="{{ near[0] }}"><input type="hidden" name="lng" value="{{ near[1] }}">
+    為中心(由近到遠搜尋至第 3 圈)
+  </form>
+  {% if nearby %}
+  <table><tr><th>位置</th><th>距離</th><th>H3 cell</th></tr>
+  {% for d in nearby|sort(attribute='km') %}
+    <tr><td>{{ d.lat }}, {{ d.lng }}</td><td>{{ '%.2f'|format(d.km) }} km</td><td class="muted">{{ d.cell }}</td></tr>
+  {% endfor %}</table>
+  {% else %}<p class="muted">附近沒有可接單司機</p>{% endif %}
+</section>
+
+<section>
+  <h3>行程與付款紀錄</h3>
+  <table>
+    <tr><th>#</th><th>時間</th><th>狀態</th><th>司機</th><th>車資</th><th>付款</th><th>評價</th></tr>
+    {% for h in history %}
+    <tr>
+      <td>{{ h.request_id }}</td>
+      <td>{{ h.request_time }}</td>
+      <td>{{ h.status }}{% if h.trip_status %} / {{ h.trip_status }}{% endif %}</td>
+      <td>{{ h.driver_name or '—' }} {{ h.license_plate or '' }}</td>
+      <td>${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
+      <td>
+        {{ h.pay_info or '' }}
+        {% if h.trip_status == 'completed' and not h.paid %}
+        <form class="inline" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}">
+          <select name="type"><option>cash</option><option>card</option><option>mobile</option></select>
+          <button>付款</button></form>
+        {% endif %}
+      </td>
+      <td>
+        {% if h.trip_status == 'completed' and not h.rated %}
+        <form class="inline" method="post" action="{{ url_for('p_rate', tid=h.trip_id) }}">
+          <select name="score">{% for i in (5,4,3,2,1) %}<option>{{ i }}</option>{% endfor %}</select>
+          <input name="comment" placeholder="評論" size="10"><button>評價司機</button></form>
+        {% elif h.rated %}已評價{% endif %}
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="muted">尚無紀錄</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

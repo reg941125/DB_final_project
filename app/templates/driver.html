@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "macros.html" import place_input %}
+{% block body %}
+{% if me.status != 'offline' %}<meta http-equiv="refresh" content="8">{% endif %}
+
+<section>
+  <h2>接單狀態:<span class="tag">{{ {'offline':'離線','available':'上線可接單','busy':'執行任務中'}[me.status] }}</span></h2>
+  {% if me.status == 'offline' %}
+    <form class="inline" method="post" action="{{ url_for('d_status') }}"><input type="hidden" name="to" value="online"><button>上線</button></form>
+  {% elif me.status == 'available' %}
+    <form class="inline" method="post" action="{{ url_for('d_status') }}"><input type="hidden" name="to" value="offline"><button>離線</button></form>
+  {% endif %}
+  <p class="muted">駕照 {{ me.license_no }} · 平均評分 {{ '%.2f'|format(avg) if avg else '—' }}</p>
+  <form method="post" action="{{ url_for('d_location') }}">
+    {{ place_input('loc', '目前位置') }} <button>更新位置</button>
+    {% if loc %}<span class="muted">現在:{{ loc.latitude }}, {{ loc.longitude }}({{ loc.updated_at }})</span>{% endif %}
+  </form>
+</section>
+
+{% if current %}
+<section>
+  <h3>目前行程 #{{ current.trip_id }} <span class="tag">{{ current.status }}</span></h3>
+  <p>乘客 {{ current.passenger_name }}({{ current.passenger_phone }}) · 車資 ${{ '%.0f'|format(current.fare) }}</p>
+  <p>上車 {{ current.pickup_latitude }}, {{ current.pickup_longitude }} → 目的地 {{ current.destination_latitude }}, {{ current.destination_longitude }}</p>
+  <form method="post" action="{{ url_for('d_advance', tid=current.trip_id) }}">
+    <button>{{ {'assigned':'標記已抵達上車地點','arrived':'開始行程','ongoing':'完成行程'}[current.status] }}</button></form>
+</section>
+{% endif %}
+
+<section>
+  <h3>叫車通知</h3>
+  {% for o in offers %}
+    <p>請求 #{{ o.request_id }} · {{ o.passenger_name }} · {{ o.pickup_latitude }},{{ o.pickup_longitude }} →
+       {{ o.destination_latitude }},{{ o.destination_longitude }} · 預估 <strong>${{ '%.0f'|format(o.estimated_fare) }}</strong>
+    <form class="inline" method="post" action="{{ url_for('d_respond', rid=o.request_id) }}">
+      <select name="plate">{% for v in vehicles %}<option value="{{ v.license_plate }}">{{ v.license_plate }}</option>{% endfor %}</select>
+      <button name="action" value="accept">接受</button>
+      <button name="action" value="reject">拒絕</button></form></p>
+  {% else %}<p class="muted">目前沒有通知</p>{% endfor %}
+</section>
+
+<section>
+  <h3>我的車輛</h3>
+  <table><tr><th>車牌</th><th>廠牌</th><th>型號</th><th>顏色</th><th></th></tr>
+  {% for v in vehicles %}
+    <form id="v{{ loop.index }}" method="post" action="{{ url_for('d_vehicle_edit', plate=v.license_plate) }}"></form>
+    <tr><td>{{ v.license_plate }}</td>
+      <td><input form="v{{ loop.index }}" name="brand" value="{{ v.brand }}" size="8"></td>
+      <td><input form="v{{ loop.index }}" name="model" value="{{ v.model }}" size="8"></td>
+      <td><input form="v{{ loop.index }}" name="color" value="{{ v.color }}" size="6"></td>
+      <td><button form="v{{ loop.index }}">儲存</button></td></tr>
+  {% endfor %}</table>
+  <form method="post" action="{{ url_for('d_vehicle_add') }}">
+    <input name="plate" placeholder="車牌" size="8" required><input name="brand" placeholder="廠牌" size="8" required>
+    <input name="model" placeholder="型號" size="8" required><input name="color" placeholder="顏色" size="6" required>
+    <button>新增車輛</button></form>
+</section>
+
+<section>
+  <h3>歷史行程</h3>
+  <table><tr><th>#</th><th>乘客</th><th>車牌</th><th>開始</th><th>結束</th><th>車資</th><th>狀態</th><th>評價乘客</th></tr>
+  {% for t in history %}
+    <tr><td>{{ t.trip_id }}</td><td>{{ t.passenger_name }}</td><td>{{ t.license_plate }}</td>
+      <td>{{ t.start_time or '—' }}</td><td>{{ t.end_time or '—' }}</td><td>${{ '%.0f'|format(t.fare) }}</td><td>{{ t.status }}</td>
+      <td>{% if t.status=='completed' and not t.rated %}
+        <form class="inline" method="post" action="{{ url_for('d_rate', tid=t.trip_id) }}">
+          <select name="score">{% for i in (5,4,3,2,1) %}<option>{{ i }}</option>{% endfor %}</select>
+          <input name="comment" placeholder="評論" size="10"><button>送出</button></form>
+        {% elif t.rated %}已評價{% endif %}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted">尚無紀錄</td></tr>{% endfor %}</table>
+</section>
+
+<section>
+  <h3>乘客給我的評價</h3>
+  {% for g in reviews %}<p>{{ '★' * g.score }} — {{ g.comment or '(無文字)' }} <span class="muted">{{ g.passenger_name }} · {{ g.created_at }}</span></p>
+  {% else %}<p class="muted">尚無評價</p>{% endfor %}
+</section>
+{% endblock %}

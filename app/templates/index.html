@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<section>
+  <h2>即時叫車平台</h2>
+  <p>以 H3 六邊形網格進行區域性司機媒合,最多向外搜尋三圈(37 格)。</p>
+  {% if session.user_id %}
+    <p><a href="{{ url_for(session.role) }}">前往我的頁面 →</a></p>
+  {% else %}
+    <p><a href="{{ url_for('login') }}">登入</a> 或 <a href="{{ url_for('register') }}">註冊</a></p>
+    <p class="muted">Demo 帳號(執行 <code>python run.py --reset</code> 後):alice@example.com(乘客)、d1@example.com(司機),密碼 pass1234</p>
+  {% endif %}
+</section>
+{% endblock %}
