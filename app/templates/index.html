@@ -1,13 +1,19 @@
 {% extends "base.html" %}
 {% block body %}
-<section>
-  <h2>即時叫車平台</h2>
-  <p>以 H3 六邊形網格進行區域性司機媒合,最多向外搜尋三圈(37 格)。</p>
-  {% if session.user_id %}
-    <p><a href="{{ url_for(session.role) }}">前往我的頁面 →</a></p>
-  {% else %}
-    <p><a href="{{ url_for('login') }}">登入</a> 或 <a href="{{ url_for('register') }}">註冊</a></p>
-    <p class="muted">Demo 帳號(執行 <code>python run.py --reset</code> 後):alice@example.com(乘客)、d1@example.com(司機),密碼 pass1234</p>
+<div class="card hero">
+  <div style="font-size:3rem">🚕</div>
+  <h1>即時叫車,就近媒合</h1>
+  <p class="muted" style="font-size:1rem">以 H3 六邊形網格搜尋附近司機,最多向外擴 3 圈(37 格)</p>
+  <div class="row" style="margin-top:1.2rem">
+    {% if session.user_id %}
+      <a class="btn primary" href="{{ url_for(session.role) }}">前往我的頁面 →</a>
+    {% else %}
+      <a class="btn primary" href="{{ url_for('login') }}">登入</a>
+      <a class="btn" href="{{ url_for('register') }}">註冊</a>
+    {% endif %}
+  </div>
+  {% if not session.user_id %}
+  <p class="muted" style="margin-top:1.5rem">Demo 帳號:乘客 alice@example.com、司機 d1@example.com,密碼 pass1234</p>
   {% endif %}
-</section>
+</div>
 {% endblock %}

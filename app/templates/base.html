@@ -4,37 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}叫車系統{% endblock %}</title>
-<style>
-  body{font-family:system-ui,"Noto Sans TC",sans-serif;max-width:980px;margin:0 auto;padding:1rem;color:#222}
-  nav{display:flex;gap:1rem;align-items:center;border-bottom:1px solid #ddd;padding-bottom:.6rem;margin-bottom:1rem}
-  nav .sp{flex:1}
-  section{border:1px solid #ddd;border-radius:8px;padding:.8rem 1rem;margin:1rem 0}
-  h2,h3{margin:.2rem 0 .6rem}
-  table{border-collapse:collapse;width:100%;font-size:.9rem}
-  th,td{border-bottom:1px solid #eee;padding:.35rem .5rem;text-align:left;vertical-align:top}
-  input,select,button{font:inherit;padding:.3rem .5rem;margin:.1rem}
-  button{cursor:pointer}
-  .flash{padding:.5rem .8rem;border-radius:6px;margin:.4rem 0}
-  .flash.error{background:#fde8e8;color:#9b1c1c}.flash.ok{background:#e6f4ea;color:#17692d}
-  .tag{display:inline-block;padding:0 .5rem;border-radius:99px;background:#eef;font-size:.8rem}
-  form.inline{display:inline}
-  .muted{color:#777;font-size:.85rem}
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
 </head>
 <body>
-<nav>
-  <strong><a href="{{ url_for('index') }}" style="text-decoration:none;color:inherit">🚕 叫車系統</a></strong>
+<header class="topbar"><div class="in">
+  <a class="brand" href="{{ url_for('index') }}">🚕 叫車系統</a>
   <span class="sp"></span>
   {% if session.user_id %}
-    <span>{{ session.name }}({{ '乘客' if session.role=='passenger' else '司機' }})</span>
+    <span class="who">{{ session.name }}
+      <span class="badge">{{ '乘客' if session.role=='passenger' else '司機' }}</span></span>
     <a href="{{ url_for('logout') }}">登出</a>
   {% else %}
     <a href="{{ url_for('login') }}">登入</a><a href="{{ url_for('register') }}">註冊</a>
   {% endif %}
-</nav>
+</div></header>
+<main class="container">
 {% for cat, msg in get_flashed_messages(with_categories=true) %}
   <div class="flash {{ cat }}">{{ msg }}</div>
 {% endfor %}
 {% block body %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
 </body>
 </html>

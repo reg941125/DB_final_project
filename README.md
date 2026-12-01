@@ -8,6 +8,13 @@
 - 媒合:以上車點 H3 cell 為中心,先搜尋第 1 圈,無人可接再擴大到第 2、3 圈(最多 37 格);已拒絕的司機不會重複通知;全部落空則標記 `unavailable`
 - 一請求最多一位司機成功接單(`SELECT ... FOR UPDATE` 鎖定請求列 + `trip.request_id UNIQUE`)
 
+## 地圖 UI
+- Leaflet + OpenStreetMap(免 API key,需連網載入圖磚與 unpkg 上的 Leaflet)
+- 乘客:瀏覽器 GPS 顯示我的位置並預設為上車點;點地圖 / 拖曳標記設定上車點與目的地;即時車資;顯示 H3 搜尋範圍(3 圈 37 格)與範圍內可接單司機;行程中即時顯示司機位置(每 3 秒更新)
+- 司機:地圖顯示自己的位置(可用 GPS、持續回報 GPS,或點地圖 / 拖曳標記模擬),通知與行程的上下車點會標在地圖上
+- 頁面狀態(新通知、媒合成功、行程狀態改變)由 `/api/*/state` 輪詢,有變化時自動重新整理
+- 瀏覽器定位僅在 `localhost` / `127.0.0.1` 或 HTTPS 下可用
+
 ## 執行
 ```bash
 pip install -r requirements.txt
@@ -24,4 +31,4 @@ Demo 帳號(密碼皆 `pass1234`):乘客 `alice@example.com`、`bob@example.com`
 - `USER` 是 Postgres 保留字,資料表命名為 `app_user`。
 - H3 cell id 為衍生屬性,不存入資料庫,查詢時由經緯度計算(`app/services.py`)。
 - 回應期限(逾時 expired)尚未實作計時器;目前僅在全員拒絕後自動擴圈。
-- 地圖 UI 尚未實作,以預設地點下拉選單 / 手動輸入經緯度代替。
+- 地圖僅標示直線連線,沒有實際道路路徑規劃(車資也是直線距離)。

@@ -1,14 +1,21 @@
 {% extends "base.html" %}
 {% block body %}
-<section>
+<div class="card form-card">
   <h2>登入</h2>
   <form method="post">
-    <p><input name="email" type="email" placeholder="Email" required></p>
-    <p><input name="password" type="password" placeholder="密碼" required></p>
-    <p>身分:
-      <label><input type="radio" name="role" value="passenger" checked> 乘客</label>
-      <label><input type="radio" name="role" value="driver"> 司機</label></p>
-    <button>登入</button>
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="password" type="password" placeholder="密碼" required>
+    <div class="seg">
+      <label style="flex:1"><input type="radio" name="role" value="passenger" checked hidden
+        onchange="this.closest('.seg').querySelectorAll('span').forEach(s=>s.classList.remove('on'));this.nextElementSibling.classList.add('on')">
+        <span class="on" style="display:block;text-align:center;padding:.5rem;cursor:pointer">🧍 乘客</span></label>
+      <label style="flex:1"><input type="radio" name="role" value="driver" hidden
+        onchange="this.closest('.seg').querySelectorAll('span').forEach(s=>s.classList.remove('on'));this.nextElementSibling.classList.add('on')">
+        <span style="display:block;text-align:center;padding:.5rem;cursor:pointer">🚗 司機</span></label>
+    </div>
+    <button class="primary block">登入</button>
   </form>
-</section>
+  <p class="muted">還沒有帳號?<a href="{{ url_for('register') }}">註冊</a></p>
+</div>
+<style>.seg span.on{background:var(--brand);color:#fff;font-weight:600}</style>
 {% endblock %}

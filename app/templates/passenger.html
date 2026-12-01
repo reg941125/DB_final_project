@@ -1,81 +1,114 @@
 {% extends "base.html" %}
-{% from "macros.html" import place_input %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
 {% block body %}
-{% if active %}<meta http-equiv="refresh" content="8">{% endif %}
+<div class="layout">
+  <div class="map-wrap">
+    <div id="map"></div>
+    <div class="legend">
+      <span><i style="background:#1a73e8"></i>我的位置</span>
+      <span><i style="background:#12a150"></i>上車點</span>
+      <span><i style="background:#d93025"></i>目的地</span>
+      <span>🚗 可接單司機</span>
+      <span><i style="background:#0b6bff;opacity:.4"></i>H3 搜尋範圍(3 圈)</span>
+    </div>
+  </div>
 
-<section>
-  <h2>目前叫車</h2>
+  <aside>
   {% if not active %}
-    <form method="post" action="{{ url_for('p_request') }}">
-      <p>{{ place_input('pickup', '上車地點') }}</p>
-      <p>{{ place_input('dest', '目的地') }}</p>
-      <p class="muted">車資 = 起跳價 {{ 70 }} + 每公里 {{ 15 }}(依直線距離,確認後固定)</p>
-      <button>提出叫車請求</button>
-    </form>
+    <div class="card">
+      <h2>要去哪裡?</h2>
+      <div class="seg" id="mode">
+        <button type="button" data-mode="pickup" class="on">🟢 設定上車點</button>
+        <button type="button" data-mode="dest">🔴 設定目的地</button>
+      </div>
+      <p class="muted" style="margin:0 0 .6rem">點擊地圖選擇,標記可以拖曳調整。</p>
+      <button type="button" id="btn-locate" class="block">📍 使用我目前的位置當上車點</button>
+      <div class="row">
+        <select id="preset" style="flex:1">{% for n in places %}<option>{{ n }}</option>{% endfor %}</select>
+        <button type="button" id="preset-pickup">設為上車點</button>
+        <button type="button" id="preset-dest">設為目的地</button>
+      </div>
+      <dl class="kv">
+        <dt>上車點</dt><dd id="pickup-txt">尚未設定</dd>
+        <dt>目的地</dt><dd id="dest-txt">尚未設定</dd>
+        <dt>直線距離</dt><dd id="dist">—</dd>
+      </dl>
+      <div class="muted">預估車資(起跳 ${{ base_fare }} + 每公里 ${{ per_km }},確認後固定)</div>
+      <div class="fare" id="fare">—</div>
+      <p class="muted" id="drivers-info">設定上車點後顯示附近司機</p>
+      <form method="post" action="{{ url_for('p_request') }}">
+        <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
+        <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
+        <button class="primary block" id="submit" disabled>確認叫車</button>
+      </form>
+    </div>
   {% else %}
     {% set r = active.req %}{% set t = active.trip %}
-    <p>請求 #{{ r.request_id }} <span class="tag">{{ r.status }}</span>
-       預估車資 <strong>${{ '%.0f'|format(r.estimated_fare) }}</strong></p>
-    {% if r.status == 'pending' %}
-      <p>已通知 {{ active.notified }} 位司機,等待承接…(頁面每 8 秒自動更新)</p>
-    {% elif t %}
-      <p>司機 <strong>{{ t.driver_name }}</strong>({{ t.driver_phone }})·
-         {{ t.color }} {{ t.brand }} {{ t.model }} · {{ t.license_plate }}</p>
-      <p>行程狀態:<span class="tag">{{ {'assigned':'司機前往上車地點','arrived':'司機已抵達','ongoing':'行程進行中'}[t.status] }}</span>
-         {% if t.dlat %}<span class="muted">司機位置 {{ t.dlat }}, {{ t.dlng }}</span>{% endif %}</p>
-    {% endif %}
-    {% if r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
-      <form class="inline" method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
-        <button>取消叫車</button></form>
-    {% endif %}
+    {% set step = {'pending':0,'assigned':1,'arrived':2,'ongoing':3}[t.status if t else 'pending'] %}
+    <div class="card">
+      <h2>目前行程 <span class="badge {{ t.status if t else r.status }}">{{ (t.status if t else r.status)|zh }}</span></h2>
+      <div class="steps">
+        {% for label in ['媒合司機','司機前往','司機抵達','行程中'] %}
+          <div class="{{ 'done' if loop.index0 <= step }}">{{ label }}</div>{% endfor %}
+      </div>
+      <div class="muted">預估車資</div>
+      <div class="fare">${{ '%.0f'|format(r.estimated_fare) }}</div>
+      {% if not t %}
+        <p>已通知 <b>{{ active.notified }}</b> 位附近司機,等待承接…</p>
+        <p class="muted">全部拒絕時會自動向外擴大一圈(最多 3 圈)。</p>
+      {% else %}
+        <div class="driver-card">
+          <div class="avatar">🧑‍✈️</div>
+          <div><b>{{ t.driver_name }}</b> · {{ t.driver_phone }}<br>
+            <span class="muted">{{ t.color }} {{ t.brand }} {{ t.model }} · {{ t.license_plate }}</span></div>
+        </div>
+        <p class="muted">地圖上的 🚕 為司機目前位置,會即時更新。</p>
+      {% endif %}
+      {% if r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
+        <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
+          <button class="danger block" onclick="return confirm('確定要取消叫車嗎?')">取消叫車</button></form>
+      {% endif %}
+    </div>
   {% endif %}
-</section>
+  </aside>
+</div>
 
-<section>
-  <h3>附近可接單司機</h3>
-  <form method="get">以
-    <select onchange="var v=this.value.split(',');this.form.lat.value=v[0];this.form.lng.value=v[1];this.form.submit()">
-      {% for n,(a,b) in PLACES.items() %}<option value="{{a}},{{b}}" {{ 'selected' if (a,b)==near }}>{{ n }}</option>{% endfor %}
-    </select>
-    <input type="hidden" name="lat" value="{{ near[0] }}"><input type="hidden" name="lng" value="{{ near[1] }}">
-    為中心(由近到遠搜尋至第 3 圈)
-  </form>
-  {% if nearby %}
-  <table><tr><th>位置</th><th>距離</th><th>H3 cell</th></tr>
-  {% for d in nearby|sort(attribute='km') %}
-    <tr><td>{{ d.lat }}, {{ d.lng }}</td><td>{{ '%.2f'|format(d.km) }} km</td><td class="muted">{{ d.cell }}</td></tr>
-  {% endfor %}</table>
-  {% else %}<p class="muted">附近沒有可接單司機</p>{% endif %}
-</section>
-
-<section>
+<div class="card">
   <h3>行程與付款紀錄</h3>
-  <table>
+  <div class="scroll"><table>
     <tr><th>#</th><th>時間</th><th>狀態</th><th>司機</th><th>車資</th><th>付款</th><th>評價</th></tr>
     {% for h in history %}
     <tr>
       <td>{{ h.request_id }}</td>
       <td>{{ h.request_time }}</td>
-      <td>{{ h.status }}{% if h.trip_status %} / {{ h.trip_status }}{% endif %}</td>
-      <td>{{ h.driver_name or '—' }} {{ h.license_plate or '' }}</td>
+      <td><span class="badge {{ h.trip_status or h.status }}">{{ (h.trip_status or h.status)|zh }}</span></td>
+      <td>{{ h.driver_name or '—' }} <span class="muted">{{ h.license_plate or '' }}</span></td>
       <td>${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
       <td>
-        {{ h.pay_info or '' }}
-        {% if h.trip_status == 'completed' and not h.paid %}
-        <form class="inline" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}">
-          <select name="type"><option>cash</option><option>card</option><option>mobile</option></select>
-          <button>付款</button></form>
-        {% endif %}
+        {% if h.paid %}<span class="badge succeeded">已付款</span>
+        {% elif h.trip_status == 'completed' %}
+          <form class="row" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}" style="margin:0">
+            <select name="type"><option value="cash">現金</option><option value="card">信用卡</option><option value="mobile">行動支付</option></select>
+            <button class="primary">付款</button></form>
+        {% else %}—{% endif %}
       </td>
       <td>
         {% if h.trip_status == 'completed' and not h.rated %}
-        <form class="inline" method="post" action="{{ url_for('p_rate', tid=h.trip_id) }}">
-          <select name="score">{% for i in (5,4,3,2,1) %}<option>{{ i }}</option>{% endfor %}</select>
-          <input name="comment" placeholder="評論" size="10"><button>評價司機</button></form>
-        {% elif h.rated %}已評價{% endif %}
+        <form class="row" method="post" action="{{ url_for('p_rate', tid=h.trip_id) }}" style="margin:0">
+          <select name="score">{% for i in (5,4,3,2,1) %}<option value="{{ i }}">{{ '★' * i }}</option>{% endfor %}</select>
+          <input name="comment" placeholder="評論" size="10"><button>送出</button></form>
+        {% elif h.rated %}已評價{% else %}—{% endif %}
       </td>
     </tr>
     {% else %}<tr><td colspan="7" class="muted">尚無紀錄</td></tr>{% endfor %}
-  </table>
-</section>
+  </table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>window.PAGE = {{ {'mapData': map_data, 'places': places, 'baseFare': base_fare, 'perKm': per_km}|tojson }};</script>
+<script src="{{ url_for('static', filename='js/common.js') }}"></script>
+<script src="{{ url_for('static', filename='js/passenger.js') }}"></script>
 {% endblock %}

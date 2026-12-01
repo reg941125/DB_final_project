@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% block body %}
-<section>
+<div class="card form-card">
   <h2>註冊</h2>
   <form method="post">
-    <p><input name="name" placeholder="姓名" required></p>
-    <p><input name="phone" placeholder="電話" required></p>
-    <p><input name="email" type="email" placeholder="Email" required></p>
-    <p><input name="password" type="password" placeholder="密碼" required></p>
-    <p>身分(可複選):
-      <label><input type="checkbox" name="roles" value="passenger" checked> 乘客</label>
-      <label><input type="checkbox" name="roles" value="driver"> 司機</label></p>
-    <p><input name="license_no" placeholder="駕照號碼(司機必填)"></p>
-    <button>註冊</button>
+    <input name="name" placeholder="姓名" required>
+    <input name="phone" placeholder="電話" required>
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="password" type="password" placeholder="密碼" required>
+    <div class="row">身分(可複選)
+      <label><input type="checkbox" name="roles" value="passenger" checked style="width:auto;margin:0"> 乘客</label>
+      <label><input type="checkbox" name="roles" value="driver" style="width:auto;margin:0"
+        onchange="document.getElementById('lic').style.display=this.checked?'block':'none'"> 司機</label></div>
+    <input id="lic" name="license_no" placeholder="駕照號碼(司機必填)" style="display:none">
+    <button class="primary block">建立帳號</button>
   </form>
-</section>
+</div>
 {% endblock %}

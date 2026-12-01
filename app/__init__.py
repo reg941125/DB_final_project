@@ -28,6 +28,12 @@ def create_app(database_url=None):
     app.config["DATABASE_URL"] = database_url or dbm.default_url()
     app.teardown_appcontext(dbm.close_db)
     app.jinja_env.globals.update(PLACES=PLACES)
+    ZH = {"pending": "媒合中", "matched": "已媒合", "unavailable": "附近無司機", "cancelled": "已取消",
+          "expired": "已逾時", "assigned": "司機前往中", "arrived": "司機已抵達", "ongoing": "行程中",
+          "completed": "已完成", "offline": "離線", "available": "上線可接單", "busy": "任務中",
+          "cash": "現金", "card": "信用卡", "mobile": "行動支付", "succeeded": "已付款",
+          "failed": "失敗", "refunded": "已退款"}
+    app.jinja_env.filters["zh"] = lambda v: ZH.get(v, v)
 
     dbm.ensure_database(app.config["DATABASE_URL"])
     if not dbm.table_exists(app.config["DATABASE_URL"]):
@@ -61,6 +67,10 @@ def create_app(database_url=None):
             flash(str(e), "error")
         except psycopg.IntegrityError as e:
             flash(f"資料不符合限制:{e}", "error")
+
+    @app.route("/favicon.ico")
+    def favicon():
+        return "", 204
 
     @app.route("/")
     def index():
@@ -139,19 +149,14 @@ def create_app(database_url=None):
                    JOIN vehicle v ON v.license_plate = t.license_plate
                    LEFT JOIN driver_location dl ON dl.driver_id = t.driver_id
                    WHERE t.request_id=%s""", (active["request_id"],)).fetchone()
-        # nearby available drivers around a chosen point (default: first preset)
-        try:
-            nlat, nlng = float(request.args["lat"]), float(request.args["lng"])
-        except (KeyError, ValueError):
-            nlat, nlng = next(iter(PLACES.values()))
-        nearby = []
-        for r in range(1, svc.MAX_RINGS + 1):
-            nearby = svc.available_drivers_in_disk(db, nlat, nlng, r)
-            if nearby:
-                break
-        nearby = [{"lat": d["latitude"], "lng": d["longitude"],
-                   "km": svc.haversine_km(nlat, nlng, d["latitude"], d["longitude"]),
-                   "cell": svc.cell(d["latitude"], d["longitude"])} for d in nearby]
+        map_data = None
+        if active:
+            r = active
+            map_data = {"pickup": [float(r["pickup_latitude"]), float(r["pickup_longitude"])],
+                        "dest": [float(r["destination_latitude"]), float(r["destination_longitude"])]}
+            t = info["trip"]
+            if t and t["dlat"] is not None:
+                map_data["driver"] = [float(t["dlat"]), float(t["dlng"])]
         history = db.execute(
             """SELECT r.*, t.trip_id, t.status AS trip_status, t.start_time, t.end_time, t.fare,
                       t.license_plate, u.name AS driver_name,
@@ -164,8 +169,9 @@ def create_app(database_url=None):
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
                LEFT JOIN app_user u ON u.user_id=t.driver_id
                WHERE r.passenger_id=%s ORDER BY r.request_id DESC""", (uid,)).fetchall()
-        return render_template("passenger.html", active=info, nearby=nearby,
-                               near=(nlat, nlng), history=history)
+        return render_template("passenger.html", active=info, map_data=map_data,
+                               history=history, base_fare=svc.BASE_FARE, per_km=svc.PER_KM,
+                               places={k: list(v) for k, v in PLACES.items()})
 
     @app.post("/passenger/request")
     @login_required("passenger")
@@ -234,8 +240,14 @@ def create_app(database_url=None):
         avg = db.execute(
             """SELECT AVG(g.score) AS a FROM rating g JOIN trip t USING(trip_id)
                WHERE t.driver_id=%s AND g.type='passenger'""", (uid,)).fetchone()["a"]
-        return render_template("driver.html", me=me, loc=loc, vehicles=vehicles, offers=offers,
-                               current=current, history=history, reviews=reviews, avg=avg)
+        ll = lambda r, p: [float(r[p + "_latitude"]), float(r[p + "_longitude"])]
+        offers_js = [{"id": o["request_id"], "pickup": ll(o, "pickup"), "dest": ll(o, "destination")}
+                     for o in offers]
+        trip_js = ({"status": current["status"], "pickup": ll(current, "pickup"),
+                    "dest": ll(current, "destination")} if current else None)
+        return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me, loc=loc, vehicles=vehicles, offers=offers,
+                               current=current, history=history, reviews=reviews, avg=avg,
+                               places={k: list(v) for k, v in PLACES.items()})
 
     @app.post("/driver/status")
     @login_required("driver")
@@ -290,5 +302,87 @@ def create_app(database_url=None):
         guarded(svc.rate, dbm.get_db(), session["user_id"], "driver", tid,
                 int(request.form.get("score", 0)), request.form.get("comment", ""))
         return redirect(url_for("driver"))
+
+    # ---------- JSON APIs (used by the map UI) ----------
+    def json_login(role):
+        if session.get("role") != role:
+            abort(401)
+
+    def latlng_args():
+        try:
+            lat, lng = float(request.args["lat"]), float(request.args["lng"])
+            svc.check_coord(lat, lng)
+            return lat, lng
+        except (KeyError, ValueError, svc.ServiceError):
+            abort(400)
+
+    @app.get("/api/drivers")
+    def api_drivers():
+        """Available drivers within the 3-ring H3 search area around (lat,lng)."""
+        json_login("passenger")
+        lat, lng = latlng_args()
+        center = svc.cell(lat, lng)
+        out = []
+        for d in svc.available_drivers_in_disk(dbm.get_db(), lat, lng, svc.MAX_RINGS):
+            ring = svc.h3.grid_distance(center, svc.cell(d["latitude"], d["longitude"]))
+            out.append({"id": d["user_id"], "lat": float(d["latitude"]), "lng": float(d["longitude"]),
+                        "ring": ring,
+                        "km": round(svc.haversine_km(lat, lng, d["latitude"], d["longitude"]), 2)})
+        return {"drivers": out}
+
+    @app.get("/api/hexes")
+    def api_hexes():
+        """The 37 H3 cells (rings 0..3) around a point, as polygons for the map."""
+        json_login("passenger")
+        lat, lng = latlng_args()
+        center = svc.cell(lat, lng)
+        cells = [{"ring": svc.h3.grid_distance(center, c),
+                  "boundary": [list(p) for p in svc.h3.cell_to_boundary(c)]}
+                 for c in svc.h3.grid_disk(center, svc.MAX_RINGS)]
+        return {"cells": cells}
+
+    @app.get("/api/passenger/state")
+    def api_passenger_state():
+        json_login("passenger")
+        db, uid = dbm.get_db(), session["user_id"]
+        last = db.execute(
+            """SELECT r.request_id, r.status, t.status AS ts, t.driver_id,
+                      (SELECT COUNT(*) FROM dispatch_notification n WHERE n.request_id=r.request_id) AS n,
+                      dl.latitude, dl.longitude
+               FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
+               LEFT JOIN driver_location dl ON dl.driver_id=t.driver_id
+               WHERE r.passenger_id=%s ORDER BY r.request_id DESC LIMIT 1""", (uid,)).fetchone()
+        if not last:
+            return {"sig": "none", "driver": None}
+        drv = None
+        if last["ts"] in ("assigned", "arrived", "ongoing") and last["latitude"] is not None:
+            drv = [float(last["latitude"]), float(last["longitude"])]
+        return {"sig": f'{last["request_id"]}:{last["status"]}:{last["ts"]}:{last["n"]}', "driver": drv}
+
+    @app.get("/api/driver/state")
+    def api_driver_state():
+        json_login("driver")
+        db, uid = dbm.get_db(), session["user_id"]
+        me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
+        offers = db.execute(
+            """SELECT n.request_id FROM dispatch_notification n JOIN ride_request r USING(request_id)
+               WHERE n.driver_id=%s AND n.response_status='pending' AND r.status='pending'
+               ORDER BY 1""", (uid,)).fetchall()
+        t = db.execute("""SELECT trip_id, status FROM trip WHERE driver_id=%s
+                          AND status IN ('assigned','arrived','ongoing')""", (uid,)).fetchone()
+        sig = f'{me["status"]}|{",".join(str(o["request_id"]) for o in offers)}|' +               (f'{t["trip_id"]}:{t["status"]}' if t else "")
+        return {"sig": sig}
+
+    @app.post("/api/driver/location")
+    def api_driver_location():
+        json_login("driver")
+        data = request.get_json(silent=True) or {}
+        try:
+            svc.update_location(dbm.get_db(), session["user_id"], float(data["lat"]), float(data["lng"]))
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "bad coordinates"}, 400
+        except svc.ServiceError as e:
+            return {"ok": False, "error": str(e)}, 400
+        return {"ok": True}
 
     return app
