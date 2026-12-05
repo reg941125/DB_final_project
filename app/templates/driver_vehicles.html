@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block dashboard_title %}
+  <div class="topbar-heading">
+    <a class="btn quiet back-link" href="{{ url_for('driver') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
+    <h1 class="topbar-title">車輛管理</h1>
+  </div>
+{% endblock %}
+{% block body %}
+<section class="card vehicles-card">
+  <h2>{{ icon('car') }} 我的車輛</h2>
+  {% for v in vehicles %}
+  <form class="vrow" method="post" action="{{ url_for('d_vehicle_edit', plate=v.license_plate) }}">
+    <b>{{ v.license_plate }}</b>
+    <input name="brand" aria-label="廠牌" value="{{ v.brand }}"><input name="model" aria-label="型號" value="{{ v.model }}"><input name="color" aria-label="顏色" value="{{ v.color }}">
+    <button>儲存</button></form>
+  {% endfor %}
+  <form class="vrow" method="post" action="{{ url_for('d_vehicle_add') }}">
+    <input name="plate" aria-label="車牌" placeholder="車牌" required><input name="brand" aria-label="廠牌" placeholder="廠牌" required>
+    <input name="model" aria-label="型號" placeholder="型號" required><input name="color" aria-label="顏色" placeholder="顏色" required>
+    <button class="primary">新增車輛</button></form>
+</section>
+{% endblock %}

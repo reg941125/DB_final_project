@@ -58,11 +58,16 @@ post(alice, f"/passenger/pay/{trip['trip_id']}", type="card")
 check("payment succeeded", q("SELECT payment_status,amount FROM payment")[0]["payment_status"] == "succeeded")
 check("double pay refused", "已付款" in post(alice, f"/passenger/pay/{trip['trip_id']}", type="cash"))
 post(alice, f"/passenger/rate/{trip['trip_id']}", score="5", comment="很棒")
-post(d2, f"/driver/rate/{trip['trip_id']}", score="4", comment="ok")
+driver_history = post(d2, f"/driver/rate/{trip['trip_id']}", score="4", comment="ok")
+check("driver rating returns to trip history with route and passenger review",
+      'href="/driver" aria-label="回首頁"' in driver_history and "已評價" in driver_history
+      and "台大正門" in driver_history and "台北 101" in driver_history and "很棒" in driver_history)
+check("driver history is restricted to drivers", alice.get("/driver/history").location == "/login")
 check("2 ratings", len(q("SELECT 1 FROM rating")) == 2)
 check("duplicate rating refused", "評價過" in post(alice, f"/passenger/rate/{trip['trip_id']}", score="1", comment=""))
 check("bob cannot rate alice's trip", "僅能評價" in post(bob, f"/passenger/rate/{trip['trip_id']}", score="1", comment=""))
-check("driver page shows avg rating", "5.00" in d2.get("/driver").get_data(as_text=True))
+driver_home = d2.get("/driver").get_data(as_text=True)
+check("driver status card omits license and average rating", "駕照" not in driver_home and "平均評分" not in driver_home)
 
 # cancel while matched
 post(bob, "/passenger/request", pickup_place="台大正門", dest_place="公館捷運站")
@@ -75,12 +80,22 @@ check("matched cancel -> request+trip cancelled", q("SELECT status FROM ride_req
 check("drivers freed", {r["status"] for r in q("SELECT status FROM driver WHERE license_no IN ('L-0001','L-0002')")} == {"available"})
 
 # unavailable: pickup far from everyone (南港展覽館 is >3 rings from all drivers)
-post(bob, "/passenger/request", pickup_place="南港展覽館", dest_place="台北車站")
-check("far pickup -> unavailable", q("SELECT status FROM ride_request ORDER BY request_id DESC")[0]["status"] == "unavailable")
+no_drivers_page = post(bob, "/passenger/request", pickup_place="南港展覽館", dest_place="台北車站")
+unavailable = q("SELECT request_id, status FROM ride_request ORDER BY request_id DESC")[0]
+check("far pickup -> unavailable", unavailable["status"] == "unavailable")
+check("unavailable request shows radar and an inline result",
+      "matching-radar-sweep" in no_drivers_page and 'id="no-drivers" role="status" hidden' in no_drivers_page
+      and 'id="return-to-booking" href="/passenger" hidden' in no_drivers_page
+      and 'id="open-cancel-ride"' not in no_drivers_page)
+check("a normal return to passenger page does not show old reminders",
+      b'id="no-drivers"' not in bob.get("/passenger").data)
+check("another passenger cannot see the reminder",
+      b'id="no-drivers"' not in alice.get(f"/passenger?ride={unavailable['request_id']}").data)
 
 # all-reject expands rings: pickup at 公館, d1+d2 in ring<=1; d3 (101) farther
 post(bob, "/passenger/request", pickup_place="公館捷運站", dest_place="台北車站")
 r3 = q("SELECT request_id FROM ride_request ORDER BY request_id DESC")[0]["request_id"]
+pending_sig = bob.get("/api/passenger/state").json["sig"]
 first = q("SELECT driver_id FROM dispatch_notification WHERE request_id=%s", r3)
 for n in first:
     c = {q("SELECT user_id FROM driver WHERE license_no='L-0001'")[0]["user_id"]: d1,
@@ -90,4 +105,7 @@ after = q("SELECT driver_id FROM dispatch_notification WHERE request_id=%s", r3)
 st = q("SELECT status FROM ride_request WHERE request_id=%s", r3)[0]["status"]
 print("  ring expansion:", len(first), "->", len(after), "status", st)
 check("no re-notify of rejecters", len(after) == len({a["driver_id"] for a in after}))
+check("last rejection refreshes the pending page to the reminder",
+      st == "unavailable" and bob.get("/api/passenger/state").json["sig"] != pending_sig
+      and b'id="no-drivers"' in bob.get(f"/passenger?ride={r3}").data)
 print("ALL DONE")

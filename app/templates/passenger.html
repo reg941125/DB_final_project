@@ -1,114 +1,142 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, steps %}
+{% block page_class %}passenger-page{% endblock %}
+{% block dashboard_title %}<h1 class="topbar-title">首頁</h1>{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
+{% block dashboard_actions %}
+  <a class="btn quiet history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
+{% endblock %}
+{% macro fare_summary(amount=none) %}
+<div class="fare-summary">
+  <div>預估車資<br><small>起跳 ${{ base_fare }} ＋每公里 ${{ per_km }}</small></div>
+  {% if amount is none %}<div class="fare" id="fare" aria-live="polite">—</div>
+  {% else %}<div class="fare">${{ '%.0f'|format(amount) }}</div>{% endif %}
+</div>
+{% endmacro %}
 {% block body %}
-<div class="layout">
+<div class="layout passenger-layout">
   <div class="map-wrap">
-    <div id="map"></div>
+    <div id="map" role="region" aria-label="行程地圖"></div>
     <div class="legend">
-      <span><i style="background:#1a73e8"></i>我的位置</span>
-      <span><i style="background:#12a150"></i>上車點</span>
-      <span><i style="background:#d93025"></i>目的地</span>
-      <span>🚗 可接單司機</span>
-      <span><i style="background:#0b6bff;opacity:.4"></i>H3 搜尋範圍(3 圈)</span>
+      <span><i class="legend-gps"></i>我的位置</span>
+      <span><i class="legend-pickup"></i>上車點</span>
+      <span><i class="legend-destination"></i>目的地</span>
+      <span><i class="legend-hex"></i>H3 搜尋範圍</span>
     </div>
   </div>
 
-  <aside>
+  <aside class="map-controls" aria-label="叫車操作">
   {% if not active %}
-    <div class="card">
-      <h2>要去哪裡?</h2>
-      <div class="seg" id="mode">
-        <button type="button" data-mode="pickup" class="on">🟢 設定上車點</button>
-        <button type="button" data-mode="dest">🔴 設定目的地</button>
+    <div class="card glass passenger-card" tabindex="0">
+      {% for kind, label in [('pickup', '出發點'), ('dest', '目的地')] %}
+      <fieldset class="booking-point">
+        <legend>{{ label }}</legend>
+        <div class="booking-select">
+          <select id="{{ kind }}-preset" aria-label="{{ label }}常用地點">
+            <option value="" disabled selected>選擇常用地點</option>
+            {% for n in places %}<option>{{ n }}</option>{% endfor %}
+            <option data-coordinate disabled hidden></option>
+          </select>
+        </div>
+        <div class="booking-point-actions">
+          <button type="button" data-map-point="{{ kind }}" aria-label="在地圖選擇{{ label }}">
+            {{ icon('pin') }} 地圖選點
+          </button>
+          <button type="button" data-locate-point="{{ kind }}" aria-label="使用目前位置作為{{ label }}">
+            {{ icon('locate') }} 使用目前位置
+          </button>
+        </div>
+      </fieldset>
+      {% endfor %}
+      <div class="passenger-card-footer">
+        <dl class="kv">
+          <dt>出發點</dt><dd id="pickup-txt" aria-live="polite">尚未設定</dd>
+          <dt>目的地</dt><dd id="dest-txt" aria-live="polite">尚未設定</dd>
+          <dt>直線距離</dt><dd id="dist">—</dd>
+        </dl>
+        {{ fare_summary() }}
+        <form method="post" action="{{ url_for('p_request') }}">
+          <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
+          <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
+          <button class="primary block" id="submit" disabled>確認叫車</button>
+        </form>
       </div>
-      <p class="muted" style="margin:0 0 .6rem">點擊地圖選擇,標記可以拖曳調整。</p>
-      <button type="button" id="btn-locate" class="block">📍 使用我目前的位置當上車點</button>
-      <div class="row">
-        <select id="preset" style="flex:1">{% for n in places %}<option>{{ n }}</option>{% endfor %}</select>
-        <button type="button" id="preset-pickup">設為上車點</button>
-        <button type="button" id="preset-dest">設為目的地</button>
-      </div>
-      <dl class="kv">
-        <dt>上車點</dt><dd id="pickup-txt">尚未設定</dd>
-        <dt>目的地</dt><dd id="dest-txt">尚未設定</dd>
-        <dt>直線距離</dt><dd id="dist">—</dd>
-      </dl>
-      <div class="muted">預估車資(起跳 ${{ base_fare }} + 每公里 ${{ per_km }},確認後固定)</div>
-      <div class="fare" id="fare">—</div>
-      <p class="muted" id="drivers-info">設定上車點後顯示附近司機</p>
-      <form method="post" action="{{ url_for('p_request') }}">
-        <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
-        <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
-        <button class="primary block" id="submit" disabled>確認叫車</button>
-      </form>
     </div>
   {% else %}
     {% set r = active.req %}{% set t = active.trip %}
+    {% set unavailable = r.status == 'unavailable' %}
     {% set step = {'pending':0,'assigned':1,'arrived':2,'ongoing':3}[t.status if t else 'pending'] %}
-    <div class="card">
-      <h2>目前行程 <span class="badge {{ t.status if t else r.status }}">{{ (t.status if t else r.status)|zh }}</span></h2>
-      <div class="steps">
-        {% for label in ['媒合司機','司機前往','司機抵達','行程中'] %}
-          <div class="{{ 'done' if loop.index0 <= step }}">{{ label }}</div>{% endfor %}
-      </div>
-      <div class="muted">預估車資</div>
-      <div class="fare">${{ '%.0f'|format(r.estimated_fare) }}</div>
+    {% set can_cancel = r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
+    <div class="card glass passenger-card" tabindex="0">
+      {% if t %}<h2 class="trip-heading"><span class="badge {{ t.status }}">{{ t.status|zh }}</span></h2>{% endif %}
+      {{ steps(['媒合司機','司機前往','司機抵達','行程中'], step) }}
+      <div class="trip-details">
       {% if not t %}
-        <p>已通知 <b>{{ active.notified }}</b> 位附近司機,等待承接…</p>
-        <p class="muted">全部拒絕時會自動向外擴大一圈(最多 3 圈)。</p>
+        <section class="matching-summary" aria-label="媒合結果">
+          <div class="matching-radar" id="matching-radar" aria-hidden="true">
+            <span class="matching-radar-sweep"><span class="matching-radar-dot"></span></span>
+            <span class="matching-radar-car">{{ icon('car') }}</span>
+          </div>
+          <h3 id="matching-search"{% if not unavailable %} data-waiting-title="正在等待附近司機接單"{% endif %}>正在為您尋找司機</h3>
+          {% if not unavailable %}
+          <div class="matching-copy" id="matching-notifications" role="status" hidden>
+            <p class="matching-count">{{ icon('signal') }} <span>已通知 <b>{{ active.notified }}</b> 位附近司機</span></p>
+            <p class="muted">若司機全部拒絕，將自動擴大搜尋範圍</p>
+          </div>
+          {% endif %}
+          {% if unavailable %}
+          <div class="matching-copy" id="no-drivers" role="status" hidden>
+            <h3>找不到司機</h3>
+            <div class="matching-result-details">
+              <p class="muted">附近暫無可接單司機</p>
+              <p class="muted">您可以更換上車點，或稍後再試</p>
+            </div>
+          </div>
+          {% endif %}
+        </section>
       {% else %}
         <div class="driver-card">
-          <div class="avatar">🧑‍✈️</div>
+          <div class="avatar">{{ icon('user') }}</div>
           <div><b>{{ t.driver_name }}</b> · {{ t.driver_phone }}<br>
             <span class="muted">{{ t.color }} {{ t.brand }} {{ t.model }} · {{ t.license_plate }}</span></div>
         </div>
-        <p class="muted">地圖上的 🚕 為司機目前位置,會即時更新。</p>
+        <p class="muted">司機位置會定期更新於地圖。</p>
       {% endif %}
-      {% if r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
-        <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
-          <button class="danger block" onclick="return confirm('確定要取消叫車嗎?')">取消叫車</button></form>
-      {% endif %}
+      </div>
+      <div class="passenger-card-footer">
+        {{ fare_summary(r.estimated_fare) }}
+        {% if can_cancel %}
+          <button class="danger block" type="button" id="open-cancel-ride" aria-haspopup="dialog" aria-controls="cancel-ride">取消叫車</button>
+        {% elif unavailable %}
+          <a class="btn primary block" id="return-to-booking" href="{{ url_for('passenger') }}" hidden>返回叫車頁面</a>
+        {% endif %}
+      </div>
     </div>
+    {% if can_cancel %}
+    <dialog class="card cancel-dialog" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
+      <button class="dialog-close" type="submit" form="continue-ride" aria-label="關閉">{{ icon('close') }}</button>
+      <h2 id="cancel-ride-title">取消這次叫車？</h2>
+      <p class="muted" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。</p>
+      <div class="cancel-dialog-actions">
+        <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
+          <button class="danger block" type="submit">確認取消</button>
+        </form>
+        <form method="dialog" id="continue-ride"><button class="primary block" type="submit" autofocus>繼續叫車</button></form>
+      </div>
+    </dialog>
+    {% endif %}
   {% endif %}
   </aside>
 </div>
 
-<div class="card">
-  <h3>行程與付款紀錄</h3>
-  <div class="scroll"><table>
-    <tr><th>#</th><th>時間</th><th>狀態</th><th>司機</th><th>車資</th><th>付款</th><th>評價</th></tr>
-    {% for h in history %}
-    <tr>
-      <td>{{ h.request_id }}</td>
-      <td>{{ h.request_time }}</td>
-      <td><span class="badge {{ h.trip_status or h.status }}">{{ (h.trip_status or h.status)|zh }}</span></td>
-      <td>{{ h.driver_name or '—' }} <span class="muted">{{ h.license_plate or '' }}</span></td>
-      <td>${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
-      <td>
-        {% if h.paid %}<span class="badge succeeded">已付款</span>
-        {% elif h.trip_status == 'completed' %}
-          <form class="row" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}" style="margin:0">
-            <select name="type"><option value="cash">現金</option><option value="card">信用卡</option><option value="mobile">行動支付</option></select>
-            <button class="primary">付款</button></form>
-        {% else %}—{% endif %}
-      </td>
-      <td>
-        {% if h.trip_status == 'completed' and not h.rated %}
-        <form class="row" method="post" action="{{ url_for('p_rate', tid=h.trip_id) }}" style="margin:0">
-          <select name="score">{% for i in (5,4,3,2,1) %}<option value="{{ i }}">{{ '★' * i }}</option>{% endfor %}</select>
-          <input name="comment" placeholder="評論" size="10"><button>送出</button></form>
-        {% elif h.rated %}已評價{% else %}—{% endif %}
-      </td>
-    </tr>
-    {% else %}<tr><td colspan="7" class="muted">尚無紀錄</td></tr>{% endfor %}
-  </table></div>
-</div>
 {% endblock %}
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>window.PAGE = {{ {'mapData': map_data, 'places': places, 'baseFare': base_fare, 'perKm': per_km}|tojson }};</script>
+{% set trip_status = active.trip.status if active and active.trip else 'None' %}
+{% set state_sig = (active.req.request_id ~ ':' ~ active.req.status ~ ':' ~ trip_status ~ ':' ~ active.notified) if active else none %}
+<script>window.PAGE = {{ {'mapData': map_data, 'places': places, 'baseFare': base_fare, 'perKm': per_km, 'requestId': active.req.request_id if active else none, 'stateSig': state_sig}|tojson }};</script>
 <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 <script src="{{ url_for('static', filename='js/passenger.js') }}"></script>
 {% endblock %}

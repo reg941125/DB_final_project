@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, rating %}
+{% block dashboard_title %}
+  <div class="topbar-heading">
+    <a class="btn quiet back-link" href="{{ url_for('driver') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
+    <h1 class="topbar-title">行程紀錄</h1>
+  </div>
+{% endblock %}
+{% block body %}
+<section class="card history-card driver-history" aria-label="行程紀錄">
+  <div class="record-list">
+    <table>
+      <thead><tr><th>開始時間</th><th>結束時間</th><th>上車點</th><th>下車點</th><th>行程狀態</th><th>乘客</th><th>車牌</th><th>車資</th><th>評價乘客</th></tr></thead>
+      <tbody>
+      {% for t in history %}
+        <tr>
+          <td data-label="開始時間">{{ t.start_time or '—' }}</td>
+          <td data-label="結束時間">{{ t.end_time or '—' }}</td>
+          <td data-label="上車點">{{ t.pickup_label }}</td>
+          <td data-label="下車點">{{ t.destination_label }}</td>
+          <td data-label="行程狀態"><span class="badge {{ t.status }}">{{ t.status|zh }}</span></td>
+          <td data-label="乘客">{{ t.passenger_name }}</td>
+          <td data-label="車牌">{{ t.license_plate }}</td>
+          <td data-label="車資">{% if t.fare is not none %}${{ '%.0f'|format(t.fare) }}{% else %}—{% endif %}</td>
+          <td data-label="評價乘客">
+            {% if t.status == 'completed' and not t.rated %}
+              {{ rating(url_for('d_rate', tid=t.trip_id)) }}
+            {% elif t.rated %}已評價{% else %}—{% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr class="record-empty"><td colspan="9" class="muted">尚無紀錄</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="card reviews-card">
+  <h2>乘客給我的評價</h2>
+  {% for g in reviews %}<p class="review"><span class="stars">{{ '★' * g.score }}</span> {{ g.comment or '（無文字）' }}
+    <span class="muted">— {{ g.passenger_name }} · {{ g.created_at }}</span></p>
+  {% else %}<p class="muted">尚無評價</p>{% endfor %}
+</section>
+{% endblock %}

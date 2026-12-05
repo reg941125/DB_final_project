@@ -1,0 +1,37 @@
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro password_field(id, autocomplete=none) %}
+<div class="field">
+  <label for="{{ id }}">密碼</label>
+  <div>
+    <div class="password-field">
+      <input id="{{ id }}" name="password" type="password"{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %} aria-describedby="{{ id }}-error" required>
+      <button type="button" id="password-toggle" aria-label="顯示密碼" aria-controls="{{ id }}" aria-pressed="false" hidden>
+        <span class="password-masked">{{ icon('eye-off') }}</span>
+        <span class="password-visible">{{ icon('eye') }}</span>
+      </button>
+    </div>
+    <p class="field-error" id="{{ id }}-error" aria-live="polite"></p>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro steps(labels, current) %}
+<ol class="steps" aria-label="行程進度">
+  {% for label in labels %}
+    <li class="{{ 'done' if loop.index0 <= current }}" {% if loop.index0 == current %}aria-current="step"{% endif %}>
+      <span class="step-dot">{% if loop.index0 < current %}{{ icon('check') }}{% else %}{{ loop.index }}{% endif %}</span>{{ label }}
+    </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{% macro rating(action) %}
+<form class="row record-form" method="post" action="{{ action }}">
+  <select name="score" aria-label="評分">{% for i in (5,4,3,2,1) %}<option value="{{ i }}">{{ i }} 星</option>{% endfor %}</select>
+  <input name="comment" aria-label="評論" placeholder="留下評論" maxlength="500">
+  <button type="submit">送出</button>
+</form>
+{% endmacro %}

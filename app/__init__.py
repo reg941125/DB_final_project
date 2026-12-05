@@ -74,9 +74,18 @@ def create_app(database_url=None):
 
     @app.route("/")
     def index():
-        return render_template("index.html")
+        role = session.get("role")
+        if "user_id" in session and role in ("passenger", "driver"):
+            return redirect(url_for(role))
+        return redirect(url_for("login"))
 
     # ---------- auth ----------
+    @app.before_request
+    def reset_identity_on_auth_pages():
+        if request.endpoint in ("login", "register"):
+            for key in ("user_id", "role", "name"):
+                session.pop(key, None)
+
     @app.route("/register", methods=["GET", "POST"])
     def register():
         if request.method == "POST":
@@ -106,9 +115,10 @@ def create_app(database_url=None):
                 db.execute("ROLLBACK")
                 flash("Email 或駕照號碼已被使用", "error")
                 return render_template("register.html")
-            flash("註冊成功,請登入", "ok")
-            return redirect(url_for("login"))
-        return render_template("register.html")
+            session["registration_complete"] = True
+            session["registered_email"] = f.get("email", "")
+            return redirect(url_for("register"), code=303)
+        return render_template("register.html", registration_complete=session.pop("registration_complete", False))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -123,12 +133,20 @@ def create_app(database_url=None):
                 session.update(user_id=u["user_id"], role=role, name=u["name"])
                 return redirect(url_for(role))
             flash("帳號、密碼或身分錯誤", "error")
-        return render_template("login.html")
+        return render_template("login.html", registered_email=session.pop("registered_email", ""))
 
     @app.route("/logout")
     def logout():
         session.clear()
         return redirect(url_for("index"))
+
+    def add_history_locations(history):
+        names_by_point = {coords: name for name, coords in PLACES.items()}
+        for record in history:
+            for point in ("pickup", "destination"):
+                lat = record[f"{point}_latitude"]
+                lng = record[f"{point}_longitude"]
+                record[f"{point}_label"] = names_by_point.get((float(lat), float(lng)), f"{lat:.6f}, {lng:.6f}")
 
     # ---------- passenger ----------
     @app.route("/passenger")
@@ -136,6 +154,11 @@ def create_app(database_url=None):
     def passenger():
         db, uid = dbm.get_db(), session["user_id"]
         active = svc.active_request(db, uid)
+        if active is None and (rid := request.args.get("ride", type=int)) is not None:
+            active = db.execute(
+                """SELECT * FROM ride_request
+                   WHERE request_id=%s AND passenger_id=%s AND status='unavailable'""",
+                (rid, uid)).fetchone()
         info = None
         if active:
             info = {"req": active}
@@ -157,6 +180,14 @@ def create_app(database_url=None):
             t = info["trip"]
             if t and t["dlat"] is not None:
                 map_data["driver"] = [float(t["dlat"]), float(t["dlng"])]
+        return render_template("passenger.html", active=info, map_data=map_data,
+                               base_fare=svc.BASE_FARE, per_km=svc.PER_KM,
+                               places={k: list(v) for k, v in PLACES.items()})
+
+    @app.get("/passenger/history")
+    @login_required("passenger")
+    def passenger_history():
+        db, uid = dbm.get_db(), session["user_id"]
         history = db.execute(
             """SELECT r.*, t.trip_id, t.status AS trip_status, t.start_time, t.end_time, t.fare,
                       t.license_plate, u.name AS driver_name,
@@ -169,9 +200,8 @@ def create_app(database_url=None):
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
                LEFT JOIN app_user u ON u.user_id=t.driver_id
                WHERE r.passenger_id=%s ORDER BY r.request_id DESC""", (uid,)).fetchall()
-        return render_template("passenger.html", active=info, map_data=map_data,
-                               history=history, base_fare=svc.BASE_FARE, per_km=svc.PER_KM,
-                               places={k: list(v) for k, v in PLACES.items()})
+        add_history_locations(history)
+        return render_template("passenger_history.html", history=history)
 
     @app.post("/passenger/request")
     @login_required("passenger")
@@ -179,9 +209,9 @@ def create_app(database_url=None):
         def go():
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
-            svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng)
-        guarded(go)
-        return redirect(url_for("passenger"))
+            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng)
+        rid = guarded(go)
+        return redirect(url_for("passenger", ride=rid))
 
     @app.post("/passenger/cancel/<int:rid>")
     @login_required("passenger")
@@ -193,23 +223,26 @@ def create_app(database_url=None):
     @login_required("passenger")
     def p_pay(tid):
         guarded(svc.pay, dbm.get_db(), session["user_id"], tid, request.form.get("type"))
-        return redirect(url_for("passenger"))
+        return redirect(url_for("passenger_history"))
 
     @app.post("/passenger/rate/<int:tid>")
     @login_required("passenger")
     def p_rate(tid):
         guarded(svc.rate, dbm.get_db(), session["user_id"], "passenger", tid,
                 int(request.form.get("score", 0)), request.form.get("comment", ""))
-        return redirect(url_for("passenger"))
+        return redirect(url_for("passenger_history"))
 
     # ---------- driver ----------
+    def vehicles_for_driver(db, driver_id):
+        return db.execute("SELECT * FROM vehicle WHERE driver_id=%s", (driver_id,)).fetchall()
+
     @app.route("/driver")
     @login_required("driver")
     def driver():
         db, uid = dbm.get_db(), session["user_id"]
-        me = db.execute("SELECT * FROM driver WHERE user_id=%s", (uid,)).fetchone()
+        me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         loc = db.execute("SELECT * FROM driver_location WHERE driver_id=%s", (uid,)).fetchone()
-        vehicles = db.execute("SELECT * FROM vehicle WHERE driver_id=%s", (uid,)).fetchall()
+        vehicles = vehicles_for_driver(db, uid)
         offers = db.execute(
             """SELECT r.*, n.notified_at, u.name AS passenger_name
                FROM dispatch_notification n JOIN ride_request r USING(request_id)
@@ -224,6 +257,18 @@ def create_app(database_url=None):
                JOIN app_user u ON u.user_id = r.passenger_id
                WHERE t.driver_id=%s AND t.status IN ('assigned','arrived','ongoing')""",
             (uid,)).fetchone()
+        ll = lambda r, p: [float(r[p + "_latitude"]), float(r[p + "_longitude"])]
+        offers_js = [{"id": o["request_id"], "pickup": ll(o, "pickup"), "dest": ll(o, "destination")}
+                     for o in offers]
+        trip_js = ({"status": current["status"], "pickup": ll(current, "pickup"),
+                    "dest": ll(current, "destination")} if current else None)
+        return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me,
+                               loc=loc, vehicles=vehicles, offers=offers, current=current)
+
+    @app.get("/driver/history")
+    @login_required("driver")
+    def driver_history():
+        db, uid = dbm.get_db(), session["user_id"]
         history = db.execute(
             """SELECT t.*, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
                       r.destination_longitude, u.name AS passenger_name,
@@ -237,17 +282,14 @@ def create_app(database_url=None):
                JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
                WHERE t.driver_id=%s AND g.type='passenger' ORDER BY g.created_at DESC""",
             (uid,)).fetchall()
-        avg = db.execute(
-            """SELECT AVG(g.score) AS a FROM rating g JOIN trip t USING(trip_id)
-               WHERE t.driver_id=%s AND g.type='passenger'""", (uid,)).fetchone()["a"]
-        ll = lambda r, p: [float(r[p + "_latitude"]), float(r[p + "_longitude"])]
-        offers_js = [{"id": o["request_id"], "pickup": ll(o, "pickup"), "dest": ll(o, "destination")}
-                     for o in offers]
-        trip_js = ({"status": current["status"], "pickup": ll(current, "pickup"),
-                    "dest": ll(current, "destination")} if current else None)
-        return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me, loc=loc, vehicles=vehicles, offers=offers,
-                               current=current, history=history, reviews=reviews, avg=avg,
-                               places={k: list(v) for k, v in PLACES.items()})
+        add_history_locations(history)
+        return render_template("driver_history.html", history=history, reviews=reviews)
+
+    @app.get("/driver/vehicles")
+    @login_required("driver")
+    def driver_vehicles():
+        vehicles = vehicles_for_driver(dbm.get_db(), session["user_id"])
+        return render_template("driver_vehicles.html", vehicles=vehicles)
 
     @app.post("/driver/status")
     @login_required("driver")
@@ -271,7 +313,7 @@ def create_app(database_url=None):
         guarded(lambda: dbm.get_db().execute(
             "INSERT INTO vehicle(license_plate,driver_id,brand,model,color) VALUES (%s,%s,%s,%s,%s)",
             (f["plate"].strip(), session["user_id"], f["brand"], f["model"], f["color"])))
-        return redirect(url_for("driver"))
+        return redirect(url_for("driver_vehicles"))
 
     @app.post("/driver/vehicle/<plate>")
     @login_required("driver")
@@ -280,7 +322,7 @@ def create_app(database_url=None):
         guarded(lambda: dbm.get_db().execute(
             "UPDATE vehicle SET brand=%s, model=%s, color=%s WHERE license_plate=%s AND driver_id=%s",
             (f["brand"], f["model"], f["color"], plate, session["user_id"])))
-        return redirect(url_for("driver"))
+        return redirect(url_for("driver_vehicles"))
 
     @app.post("/driver/respond/<int:rid>")
     @login_required("driver")
@@ -301,7 +343,7 @@ def create_app(database_url=None):
     def d_rate(tid):
         guarded(svc.rate, dbm.get_db(), session["user_id"], "driver", tid,
                 int(request.form.get("score", 0)), request.form.get("comment", ""))
-        return redirect(url_for("driver"))
+        return redirect(url_for("driver_history"))
 
     # ---------- JSON APIs (used by the map UI) ----------
     def json_login(role):
@@ -315,20 +357,6 @@ def create_app(database_url=None):
             return lat, lng
         except (KeyError, ValueError, svc.ServiceError):
             abort(400)
-
-    @app.get("/api/drivers")
-    def api_drivers():
-        """Available drivers within the 3-ring H3 search area around (lat,lng)."""
-        json_login("passenger")
-        lat, lng = latlng_args()
-        center = svc.cell(lat, lng)
-        out = []
-        for d in svc.available_drivers_in_disk(dbm.get_db(), lat, lng, svc.MAX_RINGS):
-            ring = svc.h3.grid_distance(center, svc.cell(d["latitude"], d["longitude"]))
-            out.append({"id": d["user_id"], "lat": float(d["latitude"]), "lng": float(d["longitude"]),
-                        "ring": ring,
-                        "km": round(svc.haversine_km(lat, lng, d["latitude"], d["longitude"]), 2)})
-        return {"drivers": out}
 
     @app.get("/api/hexes")
     def api_hexes():

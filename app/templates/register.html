@@ -1,18 +1,45 @@
 {% extends "base.html" %}
-{% block body %}
-<div class="card form-card">
-  <h2>註冊</h2>
-  <form method="post">
-    <input name="name" placeholder="姓名" required>
-    <input name="phone" placeholder="電話" required>
-    <input name="email" type="email" placeholder="Email" required>
-    <input name="password" type="password" placeholder="密碼" required>
-    <div class="row">身分(可複選)
-      <label><input type="checkbox" name="roles" value="passenger" checked style="width:auto;margin:0"> 乘客</label>
-      <label><input type="checkbox" name="roles" value="driver" style="width:auto;margin:0"
-        onchange="document.getElementById('lic').style.display=this.checked?'block':'none'"> 司機</label></div>
-    <input id="lic" name="license_no" placeholder="駕照號碼(司機必填)" style="display:none">
-    <button class="primary block">建立帳號</button>
-  </form>
+{% from "_ui.html" import icon, password_field %}
+{% block page_class %}auth{% endblock %}
+{% block flash_messages %}
+{% for cat, msg in get_flashed_messages(with_categories=true) if cat != 'error' %}
+  <div class="flash {{ cat }}" role="status">{{ msg }}</div>
+{% endfor %}
+{% endblock %}
+{% macro field(name, label, type, autocomplete, driver_only=false) %}
+<div class="field"{% if driver_only %} id="license-field" hidden{% endif %}>
+  <label for="register-{{ name }}">{{ label }}</label>
+  <div>
+    <input id="register-{{ name }}" name="{{ name }}" type="{{ type }}" autocomplete="{{ autocomplete }}" aria-describedby="register-{{ name }}-error"{% if not driver_only %} required{% endif %}>
+    <p class="field-error" id="register-{{ name }}-error" aria-live="polite"></p>
+  </div>
 </div>
+{% endmacro %}
+{% block body %}
+<section class="card form-card">
+  <form class="form-stack" method="post" data-inline-validation aria-label="建立帳號">
+    <fieldset>
+      <legend>使用身分 <span class="muted">可複選</span></legend>
+      <div class="role-picker">
+        <label><input type="checkbox" name="roles" value="passenger" checked><span>{{ icon('user') }} 乘客</span></label>
+        <label><input type="checkbox" name="roles" value="driver" id="driver-role" aria-controls="license-field"><span>{{ icon('car') }} 司機</span></label>
+      </div>
+    </fieldset>
+    <div class="field-pair">
+      {{ field('name', '姓名', 'text', 'name') }}
+      {{ field('phone', '電話', 'tel', 'tel') }}
+    </div>
+    {{ field('email', '電子郵件', 'email', 'email') }}
+    {{ password_field('register-password', 'new-password') }}
+    {{ field('license_no', '駕照號碼', 'text', 'off', true) }}
+    <div>
+      <button class="primary block" type="submit"{% if registration_complete %} disabled{% endif %}>建立帳號</button>
+      <p class="form-error" role="alert">{{ get_flashed_messages(category_filter=['error']) | join(' ') }}</p>
+      {% if registration_complete %}
+        <p class="form-success" role="status" data-continue-to="{{ url_for('login') }}">註冊成功！</p>
+      {% endif %}
+    </div>
+  </form>
+  <p class="auth-footer">已有帳號？ <a href="{{ url_for('login') }}">登入</a></p>
+</section>
 {% endblock %}

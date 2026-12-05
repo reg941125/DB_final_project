@@ -3,21 +3,38 @@ const TAIPEI = [25.0330, 121.5654];
 
 function makeMap(id, center, zoom) {
   const map = L.map(id, { zoomControl: true }).setView(center || TAIPEI, zoom || 14);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
+  });
+  const message = document.createElement('div');
+  message.className = 'notice map-notice';
+  message.hidden = true;
+  message.setAttribute('role', 'status');
+  message.textContent = '底圖暫時無法載入，仍可使用地圖標記。';
+  map.getContainer().after(message);
+  let loadedTile = false;
+  tiles.on('loading', () => { loadedTile = false; });
+  tiles.on('tileload', () => {
+    loadedTile = true;
+    message.hidden = true;
+  });
+  tiles.on('load', () => { message.hidden = loadedTile; });
+  tiles.addTo(map);
   return map;
 }
 
-function pinIcon(color, label) {
+function pinIcon(kind, label) {
   return L.divIcon({
     className: '', iconSize: [30, 30], iconAnchor: [15, 30],
-    html: `<div class="pin" style="background:${color}"><span>${label || ''}</span></div>`
+    html: `<div class="pin pin-${kind}"><span>${label || ''}</span></div>`
   });
 }
-const carIcon = (emoji) => L.divIcon({
-  className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="car">${emoji || '🚗'}</div>`
+const mapColor = name => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim();
+const iconsUrl = new URL('../icons.svg', document.currentScript.src).href;
+const carIcon = (assigned = false) => L.divIcon({
+  className: '', iconSize: [32, 32], iconAnchor: [16, 16],
+  html: `<div class="car ${assigned ? 'car-assigned' : ''}"><svg class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="${iconsUrl}#car"></use></svg></div>`
 });
 const meIcon = L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8], html: '<div class="me-dot"></div>' });
 
@@ -30,8 +47,12 @@ function haversineKm(a, b) {
 
 function toast(msg) {
   const t = document.createElement('div');
-  t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  t.className = 'toast';
+  t.setAttribute('role', 'status');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('toast-leave'), 2800);
+  setTimeout(() => t.remove(), 3000);
 }
 
 // Show the browser's GPS position as a blue dot. cb(latlng, first) is called on every fix.
@@ -42,7 +63,7 @@ function trackUser(map, cb) {
     const ll = [pos.coords.latitude, pos.coords.longitude];
     if (!dot) {
       dot = L.marker(ll, { icon: meIcon, zIndexOffset: 500, interactive: false }).addTo(map);
-      ring = L.circle(ll, { radius: pos.coords.accuracy, weight: 1, color: '#1a73e8', fillOpacity: .08 }).addTo(map);
+      ring = L.circle(ll, { radius: pos.coords.accuracy, weight: 1, color: mapColor('blue'), fillOpacity: .08 }).addTo(map);
     } else { dot.setLatLng(ll); ring.setLatLng(ll); ring.setRadius(pos.coords.accuracy); }
     cb && cb(ll, first); first = false;
   }, err => toast('無法取得定位:' + (err.code === 1 ? '請允許瀏覽器存取位置' : err.message)),
@@ -57,8 +78,7 @@ function getPosition() {
 }
 
 // Poll a JSON endpoint; calls onData(data). Reloads the page when `sig` changes.
-function poll(url, onData, ms) {
-  let base = null;
+function poll(url, onData, ms, base = null) {
   async function tick() {
     try {
       const d = await (await fetch(url, { credentials: 'same-origin' })).json();

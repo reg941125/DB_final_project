@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, rating %}
+{% block dashboard_title %}
+  <div class="topbar-heading">
+    <a class="btn quiet back-link" href="{{ url_for('passenger') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
+    <h1 class="topbar-title">行程與付款紀錄</h1>
+  </div>
+{% endblock %}
+{% block body %}
+<section class="card history-card passenger-history" id="history">
+  <div class="record-list"><table>
+    <thead><tr><th>時間</th><th>上車點</th><th>下車點</th><th>叫車狀態</th><th>司機</th><th>車資</th><th>付款狀態</th><th>評價</th></tr></thead><tbody>
+    {% for h in history %}
+    <tr>
+      <td data-label="時間">{{ h.request_time }}</td>
+      <td data-label="上車點">{{ h.pickup_label }}</td>
+      <td data-label="下車點">{{ h.destination_label }}</td>
+      <td data-label="叫車狀態"><span class="badge {{ h.trip_status or h.status }}">{{ (h.trip_status or h.status)|zh }}</span></td>
+      <td data-label="司機">{{ h.driver_name or '—' }} <span class="muted">{{ h.license_plate or '' }}</span></td>
+      <td data-label="車資">${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
+      <td data-label="付款狀態">
+        {% if h.paid %}<span class="badge succeeded">已付款</span>
+        {% elif h.trip_status == 'completed' %}
+          <form class="row record-form" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}">
+            <select name="type" aria-label="付款方式"><option value="cash">現金</option><option value="card">信用卡</option><option value="mobile">行動支付</option></select>
+            <button class="primary">付款</button></form>
+        {% else %}—{% endif %}
+      </td>
+      <td data-label="評價">
+        {% if h.trip_status == 'completed' and not h.rated %}
+        {{ rating(url_for('p_rate', tid=h.trip_id)) }}
+        {% elif h.rated %}已評價{% else %}—{% endif %}
+      </td>
+    </tr>
+    {% else %}<tr class="record-empty"><td colspan="8" class="muted">尚無紀錄</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

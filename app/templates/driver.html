@@ -1,107 +1,80 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, steps %}
+{% block page_class %}driver-home{% endblock %}
+{% block dashboard_title %}<h1 class="topbar-title">首頁</h1>{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
+{% block dashboard_actions %}
+  <a class="btn quiet vehicle-link" href="{{ url_for('driver_vehicles') }}">{{ icon('car') }} 車輛管理</a>
+  <a class="btn quiet history-link" href="{{ url_for('driver_history') }}">{{ icon('history') }} 行程紀錄</a>
+{% endblock %}
 {% block body %}
-<div class="layout">
+<div class="layout driver-layout">
   <div class="map-wrap">
-    <div id="map"></div>
+    <div id="map" role="region" aria-label="行程地圖"></div>
     <div class="legend">
-      <span>🚕 我的位置</span>
-      <span><i style="background:#12a150"></i>上車點</span>
-      <span><i style="background:#d93025"></i>目的地</span>
-      <span><i style="background:#1a73e8"></i>GPS</span>
+      <span>{{ icon('car') }} 我的位置</span>
+      <span><i class="legend-pickup"></i>上車點</span>
+      <span><i class="legend-destination"></i>目的地</span>
+      <span><i class="legend-gps"></i>GPS</span>
     </div>
   </div>
 
-  <aside>
-    <div class="card">
-      <h2>接單狀態 <span class="badge {{ me.status }}">{{ me.status|zh }}</span></h2>
-      {% if me.status == 'offline' %}
-        <form method="post" action="{{ url_for('d_status') }}"><input type="hidden" name="to" value="online">
-          <button class="ok block">🟢 上線開始接單</button></form>
-      {% elif me.status == 'available' %}
-        <form method="post" action="{{ url_for('d_status') }}"><input type="hidden" name="to" value="offline">
-          <button class="block">離線</button></form>
-      {% else %}<p class="muted">任務中,完成行程後才能離線。</p>{% endif %}
-      <p class="muted">駕照 {{ me.license_no }} · 平均評分
-        {% if avg %}<span class="stars">★</span> {{ '%.2f'|format(avg) }}{% else %}—{% endif %}</p>
-
-      <h3 style="margin-top:1rem">我的位置</h3>
+  <aside class="map-controls">
+    <div class="card dispatch-card {{ 'has-offers' if offers }}">
+      <div class="dispatch-header">
+        <h2 class="trip-heading">接單狀態 <span class="badge {{ me.status }}">{{ me.status|zh }}</span></h2>
+        {% if me.status in ('offline', 'available') %}
+          <form method="post" action="{{ url_for('d_status') }}">
+            <input type="hidden" name="to" value="{{ 'online' if me.status == 'offline' else 'offline' }}">
+            <button class="dispatch-toggle {{ 'ok' if me.status == 'offline' }}" type="submit">{{ '上線' if me.status == 'offline' else '離線' }}</button>
+          </form>
+        {% endif %}
+      </div>
+      {% if me.status == 'busy' %}<p class="muted">任務中，完成行程後才能離線。</p>{% endif %}
+      <section class="dispatch-notifications" aria-labelledby="dispatch-notifications-title">
+        <h3 id="dispatch-notifications-title">叫車通知 {% if offers %}<span class="badge">{{ offers|length }}</span>{% endif %}</h3>
+        {% for o in offers %}
+        <div class="offer" data-id="{{ o.request_id }}">
+          <div class="offer-heading"><b>{{ o.passenger_name }}</b>
+            <span class="badge">預估 ${{ '%.0f'|format(o.estimated_fare) }}</span></div>
+          <button class="quiet offer-map" type="button">{{ icon('pin') }} 在地圖查看</button>
+          <form class="row" method="post" action="{{ url_for('d_respond', rid=o.request_id) }}">
+            <select name="plate" aria-label="接單車輛">{% for v in vehicles %}<option value="{{ v.license_plate }}">{{ v.license_plate }}</option>{% endfor %}</select>
+            <button class="ok" name="action" value="accept">接受</button>
+            <button class="danger" name="action" value="reject">拒絕</button></form>
+        </div>
+        {% else %}<p class="muted">{{ '目前沒有通知，保持上線等待叫車。' if me.status == 'available' else '上線後才會收到叫車通知。' }}</p>{% endfor %}
+      </section>
+    </div>
+    <div class="card glass position-card">
+      <h3>我的位置</h3>
       <dl class="kv"><dt>座標</dt><dd id="loc-txt">{{ '尚未設定' if not loc }}</dd>
         {% if loc %}<dt>更新於</dt><dd>{{ loc.updated_at }}</dd>{% endif %}</dl>
       <div class="row">
-        <button type="button" id="btn-gps">📍 使用 GPS 定位</button>
+        <button type="button" id="btn-gps">{{ icon('locate') }} GPS 定位</button>
         <button type="button" id="btn-update" class="primary">更新位置</button>
       </div>
-      <div id="dirty" class="muted" style="display:none;color:var(--warn)">標記已移動,按「更新位置」才會送出。</div>
-      <label class="muted"><input type="checkbox" id="auto-gps"> 持續回報我的 GPS 位置(乘客會看到您在移動)</label>
-      <p class="muted">沒有 GPS 或想模擬?直接點地圖或拖曳 🚕 標記,再按「更新位置」。</p>
+      <div id="dirty" class="notice" hidden>標記已移動，按「更新位置」才會送出。</div>
+      <label class="toggle"><input type="checkbox" id="auto-gps"> 持續回報我的 GPS 位置（乘客會看到您在移動）</label>
+      <p class="muted">沒有 GPS 或想模擬？直接點地圖或拖曳車輛標記，再按「更新位置」。</p>
     </div>
 
     {% if current %}
-    <div class="card">
-      <h2>目前行程 #{{ current.trip_id }} <span class="badge {{ current.status }}">{{ current.status|zh }}</span></h2>
+    <div class="card glass">
+      <h2 class="trip-heading">目前行程 <span class="badge {{ current.status }}">{{ current.status|zh }}</span></h2>
+      {{ steps(['前往上車點','已抵達','行程中','完成'], {'assigned': 0, 'arrived': 1, 'ongoing': 2}[current.status]) }}
       <p><b>{{ current.passenger_name }}</b> · {{ current.passenger_phone }}</p>
-      <div class="fare">${{ '%.0f'|format(current.fare) }}</div>
-      <form method="post" action="{{ url_for('d_advance', tid=current.trip_id) }}">
-        <button class="primary block">{{ {'assigned':'✅ 我已抵達上車地點','arrived':'▶ 開始行程','ongoing':'🏁 完成行程'}[current.status] }}</button></form>
+      <div class="fare-summary"><span>車資</span><div class="fare">${{ '%.0f'|format(current.fare) }}</div></div>
+      <form class="trip-advance" method="post" action="{{ url_for('d_advance', tid=current.trip_id) }}">
+        <button class="primary block">{{ {'assigned':'我已抵達上車點','arrived':'開始行程','ongoing':'完成行程'}[current.status] }}</button></form>
     </div>
     {% endif %}
 
-    <div class="card">
-      <h3>叫車通知 {% if offers %}<span class="badge">{{ offers|length }}</span>{% endif %}</h3>
-      {% for o in offers %}
-      <div class="offer" data-id="{{ o.request_id }}">
-        <div><b>#{{ o.request_id }}</b> · {{ o.passenger_name }}
-          <span class="badge" style="float:right">預估 ${{ '%.0f'|format(o.estimated_fare) }}</span></div>
-        <div class="muted">點此在地圖查看上下車點</div>
-        <form class="row" method="post" action="{{ url_for('d_respond', rid=o.request_id) }}">
-          <select name="plate">{% for v in vehicles %}<option value="{{ v.license_plate }}">{{ v.license_plate }}</option>{% endfor %}</select>
-          <button class="ok" name="action" value="accept">接受</button>
-          <button class="danger" name="action" value="reject">拒絕</button></form>
-      </div>
-      {% else %}<p class="muted">{{ '目前沒有通知,保持上線等待叫車。' if me.status == 'available' else '上線後才會收到叫車通知。' }}</p>{% endfor %}
-    </div>
   </aside>
 </div>
 
-<div class="card">
-  <h3>我的車輛</h3>
-  {% for v in vehicles %}
-  <form class="vrow" method="post" action="{{ url_for('d_vehicle_edit', plate=v.license_plate) }}">
-    <b>{{ v.license_plate }}</b>
-    <input name="brand" value="{{ v.brand }}"><input name="model" value="{{ v.model }}"><input name="color" value="{{ v.color }}">
-    <button>儲存</button></form>
-  {% endfor %}
-  <form class="vrow" method="post" action="{{ url_for('d_vehicle_add') }}">
-    <input name="plate" placeholder="車牌" required><input name="brand" placeholder="廠牌" required>
-    <input name="model" placeholder="型號" required><input name="color" placeholder="顏色" required>
-    <button class="primary">新增車輛</button></form>
-</div>
-
-<div class="card">
-  <h3>歷史行程</h3>
-  <div class="scroll"><table>
-    <tr><th>#</th><th>乘客</th><th>車牌</th><th>開始</th><th>結束</th><th>車資</th><th>狀態</th><th>評價乘客</th></tr>
-  {% for t in history %}
-    <tr><td>{{ t.trip_id }}</td><td>{{ t.passenger_name }}</td><td>{{ t.license_plate }}</td>
-      <td>{{ t.start_time or '—' }}</td><td>{{ t.end_time or '—' }}</td><td>${{ '%.0f'|format(t.fare) }}</td>
-      <td><span class="badge {{ t.status }}">{{ t.status|zh }}</span></td>
-      <td>{% if t.status=='completed' and not t.rated %}
-        <form class="row" method="post" action="{{ url_for('d_rate', tid=t.trip_id) }}" style="margin:0">
-          <select name="score">{% for i in (5,4,3,2,1) %}<option value="{{ i }}">{{ '★' * i }}</option>{% endfor %}</select>
-          <input name="comment" placeholder="評論" size="10"><button>送出</button></form>
-        {% elif t.rated %}已評價{% else %}—{% endif %}</td></tr>
-  {% else %}<tr><td colspan="8" class="muted">尚無紀錄</td></tr>{% endfor %}</table></div>
-</div>
-
-<div class="card">
-  <h3>乘客給我的評價</h3>
-  {% for g in reviews %}<p><span class="stars">{{ '★' * g.score }}</span> {{ g.comment or '(無文字)' }}
-    <span class="muted">— {{ g.passenger_name }} · {{ g.created_at }}</span></p>
-  {% else %}<p class="muted">尚無評價</p>{% endfor %}
-</div>
 {% endblock %}
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

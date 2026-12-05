@@ -1,21 +1,35 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, password_field %}
+{% block page_class %}auth{% endblock %}
+{% block flash_messages %}
+{% for cat, msg in get_flashed_messages(with_categories=true) if cat != 'error' %}
+  <div class="flash {{ cat }}" role="status">{{ msg }}</div>
+{% endfor %}
+{% endblock %}
 {% block body %}
-<div class="card form-card">
-  <h2>登入</h2>
-  <form method="post">
-    <input name="email" type="email" placeholder="Email" required>
-    <input name="password" type="password" placeholder="密碼" required>
-    <div class="seg">
-      <label style="flex:1"><input type="radio" name="role" value="passenger" checked hidden
-        onchange="this.closest('.seg').querySelectorAll('span').forEach(s=>s.classList.remove('on'));this.nextElementSibling.classList.add('on')">
-        <span class="on" style="display:block;text-align:center;padding:.5rem;cursor:pointer">🧍 乘客</span></label>
-      <label style="flex:1"><input type="radio" name="role" value="driver" hidden
-        onchange="this.closest('.seg').querySelectorAll('span').forEach(s=>s.classList.remove('on'));this.nextElementSibling.classList.add('on')">
-        <span style="display:block;text-align:center;padding:.5rem;cursor:pointer">🚗 司機</span></label>
+<section class="card form-card">
+  <h1 class="auth-heading">登入</h1>
+  <form id="login-form" class="form-stack" method="post" action="{{ url_for('login') }}" autocomplete="off" data-inline-validation>
+    <fieldset>
+      <legend>登入身分</legend>
+      <div class="role-picker">
+        <label><input type="radio" name="role" value="passenger" checked><span>{{ icon('user') }} 乘客</span></label>
+        <label><input type="radio" name="role" value="driver"><span>{{ icon('car') }} 司機</span></label>
+      </div>
+    </fieldset>
+    <div class="field">
+      <label for="login-email">電子郵件</label>
+      <div>
+        <input id="login-email" name="email" type="email" aria-describedby="login-email-error"{% if registered_email %} value="{{ registered_email }}"{% endif %} required>
+        <p class="field-error" id="login-email-error" aria-live="polite"></p>
+      </div>
     </div>
-    <button class="primary block">登入</button>
+    {{ password_field('login-password') }}
+    <div>
+      <button class="primary block" type="submit">登入</button>
+      <p class="form-error" role="alert">{{ get_flashed_messages(category_filter=['error']) | join(' ') }}</p>
+    </div>
   </form>
-  <p class="muted">還沒有帳號?<a href="{{ url_for('register') }}">註冊</a></p>
-</div>
-<style>.seg span.on{background:var(--brand);color:#fff;font-weight:600}</style>
+  <p class="auth-footer">還沒有帳號？ <a href="{{ url_for('register') }}">建立帳號</a></p>
+</section>
 {% endblock %}
