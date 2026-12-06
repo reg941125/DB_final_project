@@ -2,86 +2,115 @@
   const P = window.PAGE;
   const $ = id => document.getElementById(id);
   const map = makeMap('map', P.loc || TAIPEI, 14);
+  new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true })).observe(map.getContainer());
 
-  // ---------- my position: draggable marker (simulate) + GPS ----------
-  let me = P.loc ? [P.loc[0], P.loc[1]] : null;
-  let myMarker = null, lastSent = 0;
+  const recenterButton = $('btn-recenter');
+  const gpsStatus = $('gps-status');
+  const gpsDescription = $('gps-description');
+  const tripTarget = P.trip && (P.trip.status === 'ongoing' ? P.trip.dest : P.trip.pickup);
+  let me = P.loc;
+  let myMarker = null;
+  let tripLine = null;
 
-  function placeMe(ll, pan) {
-    me = [ll[0], ll[1]];
+  function placeMe(point) {
+    me = point;
     if (!myMarker) {
-      myMarker = L.marker(ll, { icon: carIcon(true), draggable: true, zIndexOffset: 900 }).addTo(map)
-        .bindTooltip('我的位置(可拖曳,再按「更新位置」)', { direction: 'top' });
-      myMarker.on('dragend', e => { const p = e.target.getLatLng(); me = [p.lat, p.lng]; $('dirty').hidden = false; });
-    } else myMarker.setLatLng(ll);
-    if (pan) map.panTo(ll);
-    $('loc-txt').textContent = ll[0].toFixed(5) + ', ' + ll[1].toFixed(5);
+      myMarker = L.marker(point, { icon: carIcon(true), zIndexOffset: 900 }).addTo(map)
+        .bindTooltip('車輛位置', { direction: 'top' });
+    } else {
+      myMarker.setLatLng(point);
+    }
+    if (tripLine) tripLine.setLatLngs([point, tripTarget]);
+    recenterButton.disabled = false;
+    $('loc-txt').textContent = point.map(coord => coord.toFixed(5)).join(', ');
   }
-  async function sendLocation(ll, silent) {
+
+  function setGpsState(status, description, tone) {
+    gpsStatus.textContent = status;
+    gpsStatus.className = 'badge ' + tone;
+    gpsDescription.textContent = description;
+  }
+
+  function showGpsError(error) {
+    const message = error.code === 1 ? '請在瀏覽器設定中允許定位'
+      : !navigator.geolocation ? '此瀏覽器無法使用定位'
+      : '暫時無法取得 GPS 位置';
+    setGpsState('定位異常', message, 'failed');
+  }
+
+  async function sendLocation(point) {
     try {
       const response = await fetch('/api/driver/location', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat: ll[0], lng: ll[1] })
+        body: JSON.stringify({ lat: point[0], lng: point[1] })
       });
       const data = await response.json();
-      if (!data.ok) {
-        toast(data.error || '更新失敗');
-        return;
-      }
-      lastSent = Date.now();
-      $('dirty').hidden = true;
-      if (!silent) toast('位置已更新');
+      if (!response.ok || !data.ok) throw new Error('Location update failed');
+      const updated = new Date();
+      $('loc-updated').dateTime = updated.toISOString();
+      $('loc-updated').textContent = updated.toLocaleTimeString('zh-TW', { hour12: false });
+      return true;
     } catch {
-      if (!silent) toast('無法更新位置，請稍後再試');
+      setGpsState('同步失敗', '暫時無法回報車輛位置', 'failed');
+      return false;
     }
   }
+
   if (me) placeMe(me);
+  recenterButton.addEventListener('click', () => {
+    if (me) map.panTo(me);
+  });
 
-  async function withLocationControl(button, action) {
-    button.disabled = true;
-    button.classList.add('is-loading');
-    try {
-      await action();
-    } finally {
-      button.disabled = false;
-      button.classList.remove('is-loading');
-    }
+  const onlineForm = $('driver-go-online');
+  if (onlineForm) {
+    let locationReady = false;
+    onlineForm.addEventListener('submit', async event => {
+      if (locationReady) return;
+      event.preventDefault();
+      const button = onlineForm.querySelector('button');
+      if (button.disabled) return;
+      button.disabled = true;
+      button.classList.add('is-loading');
+      setGpsState('定位中', '正在取得 GPS 位置', 'pending');
+      try {
+        const point = await getPosition();
+        placeMe(point);
+        locationReady = await sendLocation(point);
+      } catch (error) {
+        showGpsError(error);
+      } finally {
+        button.disabled = false;
+        button.classList.remove('is-loading');
+      }
+      if (locationReady) onlineForm.requestSubmit(button);
+    });
   }
 
-  $('btn-gps').onclick = () => withLocationControl($('btn-gps'), async () => {
-    let ll;
-    try {
-      ll = await getPosition();
-    } catch {
-      toast('無法取得定位，請允許瀏覽器存取位置');
+  function watchDriverPosition() {
+    if (!navigator.geolocation) {
+      showGpsError({});
       return;
     }
-    placeMe(ll, true);
-    map.setZoom(15);
-    await sendLocation(ll);
-  });
-  $('btn-update').onclick = () => {
-    if (me) withLocationControl($('btn-update'), () => sendLocation(me));
-    else toast('請先在地圖設定位置');
-  };
-  map.on('click', e => { placeMe([e.latlng.lat, e.latlng.lng]); $('dirty').hidden = false; });
-
-  // optional: continuously report real GPS position (every >= 8 s)
-  let watchId = null;
-  function setAuto(on) {
-    localStorage.setItem('autoGps', on ? '1' : '');
-    if (on && watchId === null) {
-      watchId = trackUser(map, ll => {
-        placeMe(ll);
-        if (Date.now() - lastSent > 8000) sendLocation(ll, true);
-      });
-    } else if (!on && watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-  }
-  $('auto-gps').checked = !!localStorage.getItem('autoGps');
-  $('auto-gps').onchange = e => setAuto(e.target.checked);
-  if ($('auto-gps').checked) setAuto(true);
-  else if (!me) { // no stored location yet: show the blue dot once, centre the map on it
-    getPosition().then(ll => { map.setView(ll, 15); L.marker(ll, { icon: meIcon, interactive: false }).addTo(map); }).catch(() => { });
+    let lastAttempt = 0;
+    let sending = false;
+    let gpsFixIsCurrent = false;
+    navigator.geolocation.watchPosition(async position => {
+      gpsFixIsCurrent = true;
+      const point = [position.coords.latitude, position.coords.longitude];
+      const isFirstLocation = !me;
+      placeMe(point);
+      if (isFirstLocation && !P.trip && !P.offers.length) map.panTo(point);
+      if (sending || Date.now() - lastAttempt < 8000) return;
+      sending = true;
+      lastAttempt = Date.now();
+      const synced = await sendLocation(point);
+      if (synced && gpsFixIsCurrent) setGpsState('定位正常', '位置持續更新中', 'available');
+      sending = false;
+    }, error => {
+      gpsFixIsCurrent = false;
+      lastAttempt = 0;
+      showGpsError(error);
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
 
   // ---------- offers & current trip on the map ----------
@@ -106,13 +135,13 @@
     const t = P.trip;
     L.marker(t.pickup, { icon: pinIcon('pickup', '上') }).bindTooltip('上車點').addTo(group);
     L.marker(t.dest, { icon: pinIcon('destination', '下') }).bindTooltip('目的地').addTo(group);
-    const target = t.status === 'ongoing' ? t.dest : t.pickup;
-    if (me) L.polyline([me, target], { color: mapColor('warning'), weight: 4, opacity: .8 }).addTo(group);
+    tripLine = L.polyline([me || tripTarget, tripTarget], { color: mapColor('warning'), weight: 4, opacity: .8 }).addTo(group);
     L.polyline([t.pickup, t.dest], { color: mapColor('blue'), weight: 3, dashArray: '6 8', opacity: .6 }).addTo(group);
   }
   const bounds = group.getBounds();
   if (bounds.isValid()) map.fitBounds(bounds.extend(me || bounds.getCenter()).pad(.3));
   else if (me) map.setView(me, 14);
 
+  if (P.gps_active) watchDriverPosition();
   poll('/api/driver/state', null, 3000);
 })();

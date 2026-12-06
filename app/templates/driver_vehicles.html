@@ -1,23 +1,154 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon %}
+{% from "_ui.html" import icon, vehicle_palette as palette, vehicle_swatch %}
+{% macro color_picker(id, value='', typed_color=none, errors={}) %}
+  {% set custom = (value and (value not in palette or value == '其他')) or (not value and typed_color) %}
+  <div class="field vehicle-color-picker">
+    <label id="{{ id }}-label" for="{{ id }}">車輛顏色</label>
+    <select name="color" id="{{ id }}" aria-describedby="{{ id }}-error"{% if errors.color %} aria-invalid="true"{% endif %} required>
+      <option value="" disabled{% if not value and not custom %} selected{% endif %}>請選擇顏色</option>
+      {% for color in palette if color != '其他' %}
+        <option value="{{ color }}"{% if value == color %} selected{% endif %}>{{ color }}</option>
+      {% endfor %}
+      <option value="__custom__"{% if custom %} selected{% endif %}>其他</option>
+    </select>
+    <div class="vehicle-color-dropdown" hidden>
+      <button class="vehicle-color-trigger" type="button" id="{{ id }}-trigger" aria-haspopup="listbox" aria-expanded="false"
+              aria-labelledby="{{ id }}-label {{ id }}-value" aria-controls="{{ id }}-options" aria-describedby="{{ id }}-error"{% if errors.color %} aria-invalid="true"{% endif %}>
+        <span class="vehicle-swatch" hidden></span><span id="{{ id }}-value">請選擇顏色</span>
+      </button>
+      <div class="vehicle-color-options" id="{{ id }}-options" role="listbox" aria-labelledby="{{ id }}-label" hidden>
+        {% for color, swatch in palette.items() %}
+          <button type="button" role="option" tabindex="-1" aria-selected="false" data-color="{{ '__custom__' if color == '其他' else color }}">
+            <span class="vehicle-swatch" style="--vehicle-swatch: {{ swatch }}"></span>{{ color }}
+          </button>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="field-error" id="{{ id }}-error" data-color-error aria-live="polite">{{ errors.color|default('') }}</p>
+    <div class="field vehicle-custom-color"{% if not custom %} hidden{% endif %}>
+      <label for="{{ id }}-custom">自訂顏色</label>
+      <div>
+        <input id="{{ id }}-custom" name="custom_color" value="{{ typed_color if typed_color is not none else (value if custom else '') }}" maxlength="30" placeholder="輸入顏色名稱" aria-describedby="{{ id }}-custom-error"{% if errors.custom_color %} aria-invalid="true"{% endif %}{% if custom %} required{% else %} disabled{% endif %}>
+        <p class="field-error" id="{{ id }}-custom-error" aria-live="polite">{{ errors.custom_color|default('') }}</p>
+      </div>
+    </div>
+  </div>
+{% endmacro %}
+{% macro add_field(name, label, maxlength, values, errors) %}
+  <div class="field">
+    <label for="vehicle-{{ name }}">{{ label }}</label>
+    <div>
+      <input id="vehicle-{{ name }}" name="{{ name }}" value="{{ values.get(name, '') }}" maxlength="{{ maxlength }}"{% if name == 'plate' %} placeholder="ABC-1234" autocapitalize="characters"{% endif %} required aria-describedby="vehicle-{{ name }}-error"{% if errors.get(name) %} aria-invalid="true"{% endif %}>
+      <p class="field-error" id="vehicle-{{ name }}-error" aria-live="polite">{{ errors.get(name, '') }}</p>
+    </div>
+  </div>
+{% endmacro %}
+{% block page_class %}vehicle-page{% endblock %}
+{% block flash_messages %}{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
-    <a class="btn quiet back-link" href="{{ url_for('driver') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
+    <a class="btn back-link" href="{{ url_for('driver') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
     <h1 class="topbar-title">車輛管理</h1>
   </div>
 {% endblock %}
+{% macro vehicle_card(v, busy) %}
+  <article class="card vehicle-card{% if v.is_in_use %} is-in-use{% endif %}">
+    <span class="vehicle-card-icon">{{ icon('car-front') }}</span>
+    <div class="vehicle-card-details">
+      <h3>{{ v.license_plate }}</h3>
+      <span class="vehicle-card-model">{{ v.brand }} {{ v.model }}</span>
+      <span class="vehicle-card-color">{{ vehicle_swatch(v.color) }}{{ v.color }}</span>
+    </div>
+    <div class="vehicle-card-actions">
+      {% if v.is_in_use %}
+        <button class="ok vehicle-in-use" type="button" disabled>使用中</button>
+      {% else %}
+        <form method="post" action="{{ url_for('d_vehicle_use', plate=v.license_plate) }}">
+          <button type="submit" aria-label="使用 {{ v.license_plate }}"{% if busy %} disabled{% endif %}>使用</button>
+        </form>
+      {% endif %}
+      <a class="btn vehicle-icon-action" href="{{ url_for('driver_vehicles', edit=v.license_plate) }}"
+         aria-label="編輯 {{ v.license_plate }}" title="編輯"
+         data-vehicle='{{ {"plate": v.license_plate, "brand": v.brand, "model": v.model, "color": v.color, "action": url_for("d_vehicle_edit", plate=v.license_plate)}|tojson }}'>{{ icon('pencil') }}</a>
+      {% if not v.is_in_use %}
+        <button class="danger vehicle-icon-action" type="button" aria-label="刪除 {{ v.license_plate }}" title="刪除"
+                aria-haspopup="dialog" aria-controls="vehicle-delete-dialog" data-delete-vehicle="{{ v.license_plate }}"
+                data-delete-url="{{ url_for('d_vehicle_delete', plate=v.license_plate) }}">{{ icon('trash') }}</button>
+      {% endif %}
+    </div>
+  </article>
+{% endmacro %}
 {% block body %}
-<section class="card vehicles-card">
-  <h2>{{ icon('car') }} 我的車輛</h2>
-  {% for v in vehicles %}
-  <form class="vrow" method="post" action="{{ url_for('d_vehicle_edit', plate=v.license_plate) }}">
-    <b>{{ v.license_plate }}</b>
-    <input name="brand" aria-label="廠牌" value="{{ v.brand }}"><input name="model" aria-label="型號" value="{{ v.model }}"><input name="color" aria-label="顏色" value="{{ v.color }}">
-    <button>儲存</button></form>
-  {% endfor %}
-  <form class="vrow" method="post" action="{{ url_for('d_vehicle_add') }}">
-    <input name="plate" aria-label="車牌" placeholder="車牌" required><input name="brand" aria-label="廠牌" placeholder="廠牌" required>
-    <input name="model" aria-label="型號" placeholder="型號" required><input name="color" aria-label="顏色" placeholder="顏色" required>
-    <button class="primary">新增車輛</button></form>
-</section>
+{% set active_vehicle = vehicles|selectattr('is_in_use')|first %}
+{% set spare_vehicles = vehicles|rejectattr('is_in_use')|list %}
+<div class="vehicle-layout">
+  <div class="vehicle-list-pane" role="region" aria-label="車輛列表" tabindex="0">
+    {% if not editing %}
+      {% for message in get_flashed_messages(category_filter=['error']) %}
+        <div class="flash error" role="alert">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+    <section aria-labelledby="active-vehicle-title">
+      <div class="vehicle-list-heading"><h2 id="active-vehicle-title">使用中車輛</h2></div>
+      {% if active_vehicle %}
+        {{ vehicle_card(active_vehicle, busy) }}
+      {% else %}
+        <div class="card vehicle-empty"><p class="muted">{{ '尚未選擇使用中的車輛。' if vehicles else '尚無車輛，請使用新增車輛表單。' }}</p></div>
+      {% endif %}
+    </section>
+
+    <section class="spare-vehicle-section" aria-labelledby="spare-vehicles-title">
+      <div class="vehicle-list-heading"><h2 id="spare-vehicles-title">備用車輛</h2></div>
+      {% if busy and spare_vehicles %}<p class="muted">完成目前行程後即可切換使用中的車輛。</p>{% endif %}
+      {% if spare_vehicles %}
+        <div class="vehicle-rows">
+          {% for v in spare_vehicles %}{{ vehicle_card(v, busy) }}{% endfor %}
+        </div>
+      {% else %}
+        <p class="muted">尚無備用車輛。</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card vehicle-form-card" aria-labelledby="vehicle-add-title">
+    <h2 id="vehicle-add-title">新增車輛</h2>
+    <form class="form-stack vehicle-add-form" method="post" action="{{ url_for('d_vehicle_add') }}" novalidate>
+      {{ add_field('plate', '車牌號碼', 15, add_values, add_errors) }}
+      {{ add_field('brand', '車輛廠牌', 50, add_values, add_errors) }}
+      {{ add_field('model', '車輛型號', 50, add_values, add_errors) }}
+      {{ color_picker('add-vehicle-color', add_values.get('color', ''), typed_color=add_values.get('custom_color', ''), errors=add_errors) }}
+      <button class="primary" type="submit">新增車輛</button>
+    </form>
+  </section>
+</div>
+
+<dialog class="card vehicle-edit-dialog" id="vehicle-edit-dialog" aria-labelledby="vehicle-edit-title"{% if editing %} data-open-on-load{% endif %}>
+  <h2 id="vehicle-edit-title">編輯車輛</h2>
+  {% if editing %}
+    {% for message in get_flashed_messages(category_filter=['error']) %}
+      <p class="flash error" role="alert">{{ message }}</p>
+    {% endfor %}
+  {% endif %}
+  <form class="form-stack" method="post" action="{{ url_for('d_vehicle_edit', plate=editing.license_plate) if editing else url_for('driver_vehicles') }}">
+    <label class="field">車牌號碼<input data-edit-plate value="{{ editing.license_plate if editing else '' }}" readonly></label>
+    <label class="field">車輛廠牌<input name="brand" maxlength="50" value="{{ editing.brand if editing else '' }}" required></label>
+    <label class="field">車輛型號<input name="model" maxlength="50" value="{{ editing.model if editing else '' }}" required></label>
+    {{ color_picker('edit-vehicle-color', editing.color if editing else '') }}
+    <div class="vehicle-dialog-actions">
+      <button type="button" data-close-edit>取消</button>
+      <button class="primary" type="submit">儲存</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="card vehicle-delete-dialog" id="vehicle-delete-dialog" aria-labelledby="vehicle-delete-title" aria-describedby="vehicle-delete-description">
+  <h2 id="vehicle-delete-title">刪除車輛？</h2>
+  <p class="muted" id="vehicle-delete-description">車輛 <strong id="vehicle-delete-plate"></strong> 將從備用車輛清單移除。</p>
+  <div class="vehicle-dialog-actions">
+    <form method="dialog"><button type="submit" autofocus>取消</button></form>
+    <form method="post" id="vehicle-delete-form"><button class="danger" type="submit">確認刪除</button></form>
+  </div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script defer src="{{ url_for('static', filename='js/driver_vehicles.js') }}"></script>
 {% endblock %}

@@ -1,4 +1,5 @@
 import functools
+import re
 from dotenv import load_dotenv
 import psycopg
 from pathlib import Path
@@ -38,6 +39,8 @@ def create_app(database_url=None):
     dbm.ensure_database(app.config["DATABASE_URL"])
     if not dbm.table_exists(app.config["DATABASE_URL"]):
         dbm.init_db(app.config["DATABASE_URL"])
+    else:
+        dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
 
     # ---------- helpers ----------
     def login_required(role):
@@ -140,7 +143,7 @@ def create_app(database_url=None):
         session.clear()
         return redirect(url_for("index"))
 
-    def add_history_locations(history):
+    def add_ride_locations(history):
         names_by_point = {coords: name for name, coords in PLACES.items()}
         for record in history:
             for point in ("pickup", "destination"):
@@ -184,24 +187,53 @@ def create_app(database_url=None):
                                base_fare=svc.BASE_FARE, per_km=svc.PER_KM,
                                places={k: list(v) for k, v in PLACES.items()})
 
+    def passenger_records(db, uid, rid=None):
+        history = db.execute(
+            """SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
+                      t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
+                      p.payment_type, p.payment_status, p.payment_time,
+                      EXISTS(SELECT 1 FROM payment p WHERE p.trip_id=t.trip_id
+                             AND p.payment_status='succeeded') AS paid,
+                      given.score AS given_score, given.comment AS given_comment,
+                      received.score AS received_score, received.comment AS received_comment
+               FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
+               LEFT JOIN app_user u ON u.user_id=t.driver_id
+               LEFT JOIN vehicle v ON v.license_plate=t.license_plate
+               LEFT JOIN LATERAL (
+                   SELECT payment_type, payment_status, payment_time FROM payment
+                   WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
+               ) p ON TRUE
+               LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'
+               LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='driver'
+               WHERE r.passenger_id=%s AND r.request_id=COALESCE(%s, r.request_id)
+               ORDER BY r.request_id DESC""", (uid, rid)).fetchall()
+        add_ride_locations(history)
+        return history
+
     @app.get("/passenger/history")
     @login_required("passenger")
     def passenger_history():
-        db, uid = dbm.get_db(), session["user_id"]
-        history = db.execute(
-            """SELECT r.*, t.trip_id, t.status AS trip_status, t.start_time, t.end_time, t.fare,
-                      t.license_plate, u.name AS driver_name,
-                      (SELECT payment_type||' / '||payment_status FROM payment p
-                         WHERE p.trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1) AS pay_info,
-                      EXISTS(SELECT 1 FROM payment p WHERE p.trip_id=t.trip_id
-                             AND p.payment_status='succeeded') AS paid,
-                      EXISTS(SELECT 1 FROM rating g WHERE g.trip_id=t.trip_id
-                             AND g.type='passenger') AS rated
-               FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
-               LEFT JOIN app_user u ON u.user_id=t.driver_id
-               WHERE r.passenger_id=%s ORDER BY r.request_id DESC""", (uid,)).fetchall()
-        add_history_locations(history)
+        history = passenger_records(dbm.get_db(), session["user_id"])
         return render_template("passenger_history.html", history=history)
+
+    @app.get("/passenger/history/<int:rid>")
+    @login_required("passenger")
+    def passenger_history_detail(rid):
+        db = dbm.get_db()
+        history = passenger_records(db, session["user_id"], rid)
+        if not history:
+            abort(404)
+        record = history[0]
+        average = None
+        if record["driver_id"] is not None:
+            average = db.execute(
+                """SELECT AVG(g.score) AS score FROM rating g JOIN trip t USING(trip_id)
+                   WHERE t.driver_id=%s AND g.type='passenger'""", (record["driver_id"],)).fetchone()["score"]
+        duration = None
+        if record["start_time"] is not None and record["end_time"] is not None:
+            duration = max(0, int((record["end_time"] - record["start_time"]).total_seconds() // 60))
+        return render_template("passenger_history_detail.html", record=record,
+                               driver_average=average, duration_minutes=duration)
 
     @app.post("/passenger/request")
     @login_required("passenger")
@@ -222,27 +254,36 @@ def create_app(database_url=None):
     @app.post("/passenger/pay/<int:tid>")
     @login_required("passenger")
     def p_pay(tid):
-        guarded(svc.pay, dbm.get_db(), session["user_id"], tid, request.form.get("type"))
-        return redirect(url_for("passenger_history"))
+        db, uid = dbm.get_db(), session["user_id"]
+        guarded(svc.pay, db, uid, tid, request.form.get("type"))
+        return redirect(passenger_record_url(db, uid, tid))
 
     @app.post("/passenger/rate/<int:tid>")
     @login_required("passenger")
     def p_rate(tid):
-        guarded(svc.rate, dbm.get_db(), session["user_id"], "passenger", tid,
+        db, uid = dbm.get_db(), session["user_id"]
+        guarded(svc.rate, db, uid, "passenger", tid,
                 int(request.form.get("score", 0)), request.form.get("comment", ""))
-        return redirect(url_for("passenger_history"))
+        return redirect(passenger_record_url(db, uid, tid))
+
+    def passenger_record_url(db, uid, tid):
+        record = db.execute(
+            """SELECT r.request_id FROM trip t JOIN ride_request r USING(request_id)
+               WHERE t.trip_id=%s AND r.passenger_id=%s""", (tid, uid)).fetchone()
+        if record is None:
+            return url_for("passenger_history")
+        return url_for("passenger_history_detail", rid=record["request_id"])
 
     # ---------- driver ----------
-    def vehicles_for_driver(db, driver_id):
-        return db.execute("SELECT * FROM vehicle WHERE driver_id=%s", (driver_id,)).fetchall()
-
     @app.route("/driver")
     @login_required("driver")
     def driver():
         db, uid = dbm.get_db(), session["user_id"]
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         loc = db.execute("SELECT * FROM driver_location WHERE driver_id=%s", (uid,)).fetchone()
-        vehicles = vehicles_for_driver(db, uid)
+        vehicle = db.execute(
+            "SELECT license_plate, brand, model, color FROM vehicle WHERE driver_id=%s AND is_in_use AND deleted_at IS NULL",
+            (uid,)).fetchone()
         offers = db.execute(
             """SELECT r.*, n.notified_at, u.name AS passenger_name
                FROM dispatch_notification n JOIN ride_request r USING(request_id)
@@ -250,25 +291,37 @@ def create_app(database_url=None):
                WHERE n.driver_id=%s AND n.response_status='pending' AND r.status='pending'
                ORDER BY n.notified_at""", (uid,)).fetchall()
         current = db.execute(
-            """SELECT t.trip_id, t.status, t.fare, r.pickup_latitude, r.pickup_longitude,
+            """SELECT t.trip_id, t.status, t.fare, r.passenger_id, r.pickup_latitude, r.pickup_longitude,
                       r.destination_latitude, r.destination_longitude,
                       u.name AS passenger_name, u.phone_number AS passenger_phone
                FROM trip t JOIN ride_request r USING(request_id)
                JOIN app_user u ON u.user_id = r.passenger_id
                WHERE t.driver_id=%s AND t.status IN ('assigned','arrived','ongoing')""",
             (uid,)).fetchone()
+        rides = [current] if current else offers
+        add_ride_locations(rides)
+        if rides:
+            ratings = db.execute(
+                """SELECT r.passenger_id, AVG(g.score) AS score
+                   FROM rating g JOIN trip t USING(trip_id) JOIN ride_request r USING(request_id)
+                   WHERE g.type='driver' AND r.passenger_id=ANY(%s)
+                   GROUP BY r.passenger_id""", (sorted({r["passenger_id"] for r in rides}),)).fetchall()
+            scores = {row["passenger_id"]: row["score"] for row in ratings}
+            for ride in rides:
+                ride["passenger_rating"] = scores.get(ride["passenger_id"])
         ll = lambda r, p: [float(r[p + "_latitude"]), float(r[p + "_longitude"])]
         offers_js = [{"id": o["request_id"], "pickup": ll(o, "pickup"), "dest": ll(o, "destination")}
                      for o in offers]
         trip_js = ({"status": current["status"], "pickup": ll(current, "pickup"),
                     "dest": ll(current, "destination")} if current else None)
         return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me,
-                               loc=loc, vehicles=vehicles, offers=offers, current=current)
+                               loc=loc, vehicle=vehicle, offers=offers, current=current, driver_status=me["status"])
 
     @app.get("/driver/history")
     @login_required("driver")
     def driver_history():
         db, uid = dbm.get_db(), session["user_id"]
+        me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         history = db.execute(
             """SELECT t.*, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
                       r.destination_longitude, u.name AS passenger_name,
@@ -282,14 +335,24 @@ def create_app(database_url=None):
                JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
                WHERE t.driver_id=%s AND g.type='passenger' ORDER BY g.created_at DESC""",
             (uid,)).fetchall()
-        add_history_locations(history)
-        return render_template("driver_history.html", history=history, reviews=reviews)
+        add_ride_locations(history)
+        return render_template("driver_history.html", history=history, reviews=reviews, driver_status=me["status"])
 
     @app.get("/driver/vehicles")
     @login_required("driver")
     def driver_vehicles():
-        vehicles = vehicles_for_driver(dbm.get_db(), session["user_id"])
-        return render_template("driver_vehicles.html", vehicles=vehicles)
+        return render_driver_vehicles()
+
+    def render_driver_vehicles(add_values=None, add_errors=None):
+        db, uid = dbm.get_db(), session["user_id"]
+        vehicles = db.execute(
+            "SELECT * FROM vehicle WHERE driver_id=%s AND deleted_at IS NULL ORDER BY is_in_use DESC, license_plate",
+            (uid,)).fetchall()
+        edit_plate = request.args.get("edit")
+        editing = next((vehicle for vehicle in vehicles if vehicle["license_plate"] == edit_plate), None)
+        me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
+        return render_template("driver_vehicles.html", vehicles=vehicles, editing=editing, busy=me["status"] == "busy",
+                               add_values=add_values or {}, add_errors=add_errors or {}, driver_status=me["status"])
 
     @app.post("/driver/status")
     @login_required("driver")
@@ -297,31 +360,76 @@ def create_app(database_url=None):
         guarded(svc.set_driver_status, dbm.get_db(), session["user_id"], request.form.get("to"))
         return redirect(url_for("driver"))
 
-    @app.post("/driver/location")
-    @login_required("driver")
-    def d_location():
-        def go():
-            lat, lng = place("loc")
-            svc.update_location(dbm.get_db(), session["user_id"], lat, lng)
-        guarded(go)
-        return redirect(url_for("driver"))
-
     @app.post("/driver/vehicle")
     @login_required("driver")
     def d_vehicle_add():
-        f = request.form
-        guarded(lambda: dbm.get_db().execute(
-            "INSERT INTO vehicle(license_plate,driver_id,brand,model,color) VALUES (%s,%s,%s,%s,%s)",
-            (f["plate"].strip(), session["user_id"], f["brand"], f["model"], f["color"])))
+        plate = request.form.get("plate", "").strip().upper()
+        brand, model, color, errors = vehicle_form_fields()
+        if not plate:
+            errors["plate"] = "請填寫這個欄位。"
+        elif not 3 <= len(plate) <= 15 or not re.fullmatch(r"[A-Z0-9]+(?:-[A-Z0-9]+)?", plate):
+            errors["plate"] = "請輸入有效的車牌號碼，例如 ABC-1234。"
+        if errors:
+            return render_driver_vehicles(request.form, errors)
+        db = dbm.get_db()
+        duplicate_message = "這個車牌號碼已登記。"
+        if db.execute("SELECT 1 FROM vehicle WHERE UPPER(BTRIM(license_plate))=%s", (plate,)).fetchone():
+            return render_driver_vehicles(request.form, {"plate": duplicate_message})
+        try:
+            svc.add_vehicle(db, session["user_id"], plate, brand, model, color)
+        except psycopg.errors.UniqueViolation:
+            return render_driver_vehicles(request.form, {"plate": duplicate_message})
+        return redirect(url_for("driver_vehicles"))
+
+    def vehicle_form_fields():
+        brand = request.form.get("brand", "").strip()
+        model = request.form.get("model", "").strip()
+        selection = request.form.get("color", "").strip()
+        custom_color = request.form.get("custom_color", "").strip()
+        uses_custom = selection in ("", "__custom__")
+        color = custom_color if uses_custom else selection
+        color_field = "custom_color" if uses_custom else "color"
+        errors = {}
+        for name, value in (("brand", brand), ("model", model)):
+            if not value:
+                errors[name] = "請填寫這個欄位。"
+            elif len(value) > 50:
+                errors[name] = "最多可輸入 50 字。"
+        if not color:
+            if selection == "__custom__":
+                errors["custom_color"] = "請填寫自訂顏色。"
+            else:
+                errors["color"] = "請選擇顏色。"
+        elif len(color) > 30:
+            errors[color_field] = "顏色名稱最多可輸入 30 字。"
+        elif re.match(r"#|(?:rgba?|hsla?)\s*\(", color, re.IGNORECASE):
+            errors[color_field] = "請輸入顏色名稱，例如深灰色。"
+        return brand, model, color, errors
+
+    @app.post("/driver/vehicle/<plate>/use")
+    @login_required("driver")
+    def d_vehicle_use(plate):
+        guarded(svc.use_vehicle, dbm.get_db(), session["user_id"], plate)
+        return redirect(url_for("driver_vehicles"))
+
+    @app.post("/driver/vehicle/<plate>/delete")
+    @login_required("driver")
+    def d_vehicle_delete(plate):
+        guarded(svc.delete_vehicle, dbm.get_db(), session["user_id"], plate)
         return redirect(url_for("driver_vehicles"))
 
     @app.post("/driver/vehicle/<plate>")
     @login_required("driver")
     def d_vehicle_edit(plate):
-        f = request.form
-        guarded(lambda: dbm.get_db().execute(
-            "UPDATE vehicle SET brand=%s, model=%s, color=%s WHERE license_plate=%s AND driver_id=%s",
-            (f["brand"], f["model"], f["color"], plate, session["user_id"])))
+        brand, model, color, errors = vehicle_form_fields()
+        if errors:
+            flash(" ".join(dict.fromkeys(errors.values())), "error")
+            return redirect(url_for("driver_vehicles", edit=plate))
+        updated = dbm.get_db().execute(
+            "UPDATE vehicle SET brand=%s, model=%s, color=%s WHERE license_plate=%s AND driver_id=%s AND deleted_at IS NULL",
+            (brand, model, color, plate, session["user_id"]))
+        if not updated.rowcount:
+            flash("請選擇您自己的車輛。", "error")
         return redirect(url_for("driver_vehicles"))
 
     @app.post("/driver/respond/<int:rid>")

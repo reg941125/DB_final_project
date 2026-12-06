@@ -1,38 +1,44 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, rating %}
+{% from "_ui.html" import icon, ride_record_status, payment_record_status, rating_score %}
 {% block dashboard_title %}
   <div class="topbar-heading">
-    <a class="btn quiet back-link" href="{{ url_for('passenger') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
+    <a class="btn back-link" href="{{ url_for('passenger') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
     <h1 class="topbar-title">行程與付款紀錄</h1>
   </div>
 {% endblock %}
 {% block body %}
-<section class="card history-card passenger-history" id="history">
-  <div class="record-list"><table>
-    <thead><tr><th>時間</th><th>上車點</th><th>下車點</th><th>叫車狀態</th><th>司機</th><th>車資</th><th>付款狀態</th><th>評價</th></tr></thead><tbody>
-    {% for h in history %}
-    <tr>
-      <td data-label="時間">{{ h.request_time }}</td>
-      <td data-label="上車點">{{ h.pickup_label }}</td>
-      <td data-label="下車點">{{ h.destination_label }}</td>
-      <td data-label="叫車狀態"><span class="badge {{ h.trip_status or h.status }}">{{ (h.trip_status or h.status)|zh }}</span></td>
-      <td data-label="司機">{{ h.driver_name or '—' }} <span class="muted">{{ h.license_plate or '' }}</span></td>
-      <td data-label="車資">${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
-      <td data-label="付款狀態">
-        {% if h.paid %}<span class="badge succeeded">已付款</span>
-        {% elif h.trip_status == 'completed' %}
-          <form class="row record-form" method="post" action="{{ url_for('p_pay', tid=h.trip_id) }}">
-            <select name="type" aria-label="付款方式"><option value="cash">現金</option><option value="card">信用卡</option><option value="mobile">行動支付</option></select>
-            <button class="primary">付款</button></form>
-        {% else %}—{% endif %}
-      </td>
-      <td data-label="評價">
-        {% if h.trip_status == 'completed' and not h.rated %}
-        {{ rating(url_for('p_rate', tid=h.trip_id)) }}
-        {% elif h.rated %}已評價{% else %}—{% endif %}
-      </td>
-    </tr>
-    {% else %}<tr class="record-empty"><td colspan="8" class="muted">尚無紀錄</td></tr>{% endfor %}
-  </tbody></table></div>
+<section class="card history-card passenger-history" aria-label="行程與付款紀錄">
+  <div class="record-list">
+    <table>
+      <thead><tr>
+        <th scope="col">叫車時間</th><th scope="col">上車地點</th><th scope="col">目的地</th>
+        <th scope="col">狀態</th><th scope="col">司機</th><th scope="col">車資</th>
+        <th scope="col">付款方式</th><th scope="col">付款狀態</th><th scope="col">給予評價</th><th scope="col">收到評價</th>
+      </tr></thead>
+      <tbody>
+      {% for h in history %}
+        <tr class="history-row">
+          <td data-label="叫車時間">
+            <a class="history-row-link" href="{{ url_for('passenger_history_detail', rid=h.request_id) }}"
+               aria-label="查看 {{ h.request_time.strftime('%m/%d %H:%M') }} 從{{ h.pickup_label }}到{{ h.destination_label }}的行程詳情">
+              <time datetime="{{ h.request_time.isoformat() }}">{{ h.request_time.strftime('%m/%d %H:%M') }}</time>
+            </a>
+          </td>
+          <td data-label="上車地點">{{ h.pickup_label }}</td>
+          <td data-label="目的地">{{ h.destination_label }}</td>
+          <td data-label="狀態">{{ ride_record_status(h.trip_status or h.status) }}</td>
+          <td data-label="司機">{{ h.driver_name or '—' }}</td>
+          <td data-label="車資">${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
+          <td data-label="付款方式">{{ h.payment_type|zh if h.payment_type else '—' }}</td>
+          <td data-label="付款狀態">{{ payment_record_status(h) }}</td>
+          <td data-label="給予評價">{{ rating_score(h.given_score, '尚未評價' if h.trip_status == 'completed' else '—') }}</td>
+          <td data-label="收到評價">{{ rating_score(h.received_score, '尚未評價' if h.trip_status == 'completed' else '—') }}</td>
+        </tr>
+      {% else %}
+        <tr class="record-empty"><td colspan="10" class="muted">尚無紀錄</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}

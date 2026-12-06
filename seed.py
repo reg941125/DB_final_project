@@ -29,7 +29,8 @@ def seed(url):
     for name, email, lic, plate, brand, model, color, lat, lng, status in drivers:
         uid = user(name, email, "09220000" + lic[-2:])
         db.execute("INSERT INTO driver(user_id, license_no, status) VALUES (%s,%s,%s)", (uid, lic, status))
-        db.execute("INSERT INTO vehicle VALUES (%s,%s,%s,%s,%s)", (plate, uid, brand, model, color))
+        db.execute("""INSERT INTO vehicle(license_plate,driver_id,brand,model,color,is_in_use)
+                      VALUES (%s,%s,%s,%s,%s,TRUE)""", (plate, uid, brand, model, color))
         db.execute("INSERT INTO driver_location(driver_id, latitude, longitude) VALUES (%s,%s,%s)",
                    (uid, lat, lng))
         if name == "陳四":

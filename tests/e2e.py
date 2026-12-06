@@ -27,6 +27,49 @@ d1, d2, d3 = (client(f"d{i}@example.com", "driver") for i in (1, 2, 3))
 for d in (d1, d2, d3):
     post(d, "/driver/status", to="online")
 check("drivers online", {r["status"] for r in q("SELECT status FROM driver WHERE license_no<>'L-0004'")} == {"available"})
+check("driver status follows the driver between pages",
+      all('driver-status-badge available">接單中' in d2.get(path).get_data(as_text=True)
+          for path in ("/driver", "/driver/vehicles", "/driver/history")))
+added = post(d2, "/driver/vehicle", plate=" car-2000 ", brand=" Toyota ", model="Corolla Cross",
+             color="__custom__", custom_color=" 奶油白 ")
+check("vehicle addition accepts a custom color selected through Other and normalizes the plate",
+      "CAR-2000" in added and 'class="flash ok"' not in added
+      and q("SELECT color FROM vehicle WHERE license_plate='CAR-2000'")[0]["color"] == "奶油白")
+duplicate = post(d2, "/driver/vehicle", plate="car-2000", brand="Toyota", model="Corolla Cross", color="白色")
+check("duplicate plates show an inline error and preserve form inputs",
+      'id="vehicle-plate-error" aria-live="polite">這個車牌號碼已登記。' in duplicate
+      and 'name="model" value="Corolla Cross"' in duplicate and 'class="flash error"' not in duplicate)
+blank = post(d2, "/driver/vehicle", plate="CAR-2001", brand="  ", model="Corolla Cross", color="白色")
+check("whitespace-only fields show an inline error",
+      'id="vehicle-brand-error" aria-live="polite">請填寫這個欄位。' in blank)
+check("custom color is stored as a name without a success banner",
+      'class="flash ok"' not in post(d2, "/driver/vehicle/CAR-2000", brand="Toyota", model="Corolla Cross",
+                                     color="__custom__", custom_color=" 珍珠白 ")
+      and q("SELECT color FROM vehicle WHERE license_plate='CAR-2000'")[0]["color"] == "珍珠白")
+check("adding a second vehicle keeps the current selection",
+      not q("SELECT is_in_use FROM vehicle WHERE license_plate='CAR-2000'")[0]["is_in_use"])
+vehicles_page = post(d2, "/driver/vehicle/CAR-2000/use")
+check("vehicle cards show exactly one selected vehicle",
+      all(label in vehicles_page for label in ("車牌號碼", "車輛廠牌", "車輛型號", "車輛顏色"))
+      and vehicles_page.count("vehicle-card is-in-use") == 1 and 'class="flash ok"' not in vehicles_page
+      and q("SELECT is_in_use FROM vehicle WHERE license_plate='CAR-2000'")[0]["is_in_use"]
+      and not q("SELECT is_in_use FROM vehicle WHERE license_plate='DEF-5678'")[0]["is_in_use"])
+check("cannot select a different driver's vehicle",
+      "請選擇您自己的車輛" in post(d2, "/driver/vehicle/ABC-1234/use"))
+post(d2, "/driver/vehicle", plate="CAR-2002", brand="Toyota", model="Altis", color="白色")
+check("only the owner can delete a spare vehicle",
+      "請選擇您自己的車輛" in post(d1, "/driver/vehicle/CAR-2002/delete")
+      and bool(q("SELECT 1 FROM vehicle WHERE license_plate='CAR-2002'")))
+check("the selected vehicle cannot be deleted",
+      "請先切換車輛" in post(d2, "/driver/vehicle/CAR-2000/delete")
+      and bool(q("SELECT 1 FROM vehicle WHERE license_plate='CAR-2000'")))
+deleted_page = post(d2, "/driver/vehicle/CAR-2002/delete")
+check("deleting a spare vehicle hides it and retains its database row",
+      "CAR-2002" not in deleted_page
+      and q("SELECT deleted_at FROM vehicle WHERE license_plate='CAR-2002'")[0]["deleted_at"] is not None)
+check("a deleted vehicle cannot be selected or edited",
+      "請選擇您自己的車輛" in post(d2, "/driver/vehicle/CAR-2002/use")
+      and "請選擇您自己的車輛" in post(d2, "/driver/vehicle/CAR-2002", brand="Toyota", model="Other", color="白色"))
 
 # request: d1,d2 near NTU; d3 near 101 (far)
 page = post(alice, "/passenger/request", pickup_place="台大正門", dest_place="台北 101")
@@ -34,15 +77,25 @@ rid = q("SELECT * FROM ride_request")[0]
 check("request pending", rid["status"] == "pending")
 notified = {r["driver_id"] for r in q("SELECT driver_id FROM dispatch_notification")}
 check("notified only nearby drivers (d1,d2), not far d3", len(notified) == 2)
+offer_page = d2.get("/driver").get_data(as_text=True)
+check("driver offer displays the correct vehicle, stops and response actions",
+      all(label in offer_page for label in ("新叫車通知", "CAR-2000", "Corolla Cross", "台大正門",
+                                             "台北 101", "拒絕訂單", "接受訂單")))
 check("duplicate active request blocked", "尚未完成" in post(alice, "/passenger/request", pickup_place="台大正門", dest_place="台北 101"))
 
 # d1 rejects, d2 accepts, then d1 cannot respond
 post(d1, f"/driver/respond/{rid['request_id']}", action="reject")
-tid_page = post(d2, f"/driver/respond/{rid['request_id']}", action="accept", plate="DEF-5678"); print("  resp flash:", re.findall(r"class=\"flash[^>]*>([^<]*)", tid_page))
+check("cannot accept with a nonselected vehicle",
+      "使用中的車輛已變更" in post(d2, f"/driver/respond/{rid['request_id']}", action="accept", plate="DEF-5678"))
+tid_page = post(d2, f"/driver/respond/{rid['request_id']}", action="accept", plate="CAR-2000"); print("  resp flash:", re.findall(r"class=\"flash[^>]*>([^<]*)", tid_page))
 trip = q("SELECT * FROM trip")[0]
-check("trip created assigned", trip["status"] == "assigned" and trip["license_plate"] == "DEF-5678")
+check("trip created assigned to the selected vehicle", trip["status"] == "assigned" and trip["license_plate"] == "CAR-2000")
 check("request matched", q("SELECT status FROM ride_request")[0]["status"] == "matched")
 check("d2 busy", q("SELECT status FROM driver WHERE license_no='L-0002'")[0]["status"] == "busy")
+check("driver trip replaces the notifications and shows the next action",
+      all(label in tid_page for label in ("目前行程", "執行行程中", "確認已抵達", "台北 101"))
+      and "新叫車通知" not in tid_page)
+check("cannot switch vehicles during a trip", "完成後才能切換車輛" in post(d2, "/driver/vehicle/DEF-5678/use"))
 check("late accept by d1 rejected", "已無法回應" in post(d1, f"/driver/respond/{rid['request_id']}", action="accept", plate="ABC-1234"))
 check("only one trip", len(q("SELECT 1 FROM trip")) == 1)
 
@@ -51,10 +104,24 @@ for expect in ("arrived", "ongoing", "completed"):
     post(d2, f"/driver/trip/{trip['trip_id']}/advance")
     check(f"trip -> {expect}", q("SELECT status FROM trip")[0]["status"] == expect)
 check("d2 available again", q("SELECT status FROM driver WHERE license_no='L-0002'")[0]["status"] == "available")
+post(d2, "/driver/vehicle/DEF-5678/use")
+deleted_page = post(d2, "/driver/vehicle/CAR-2000/delete")
+check("a spare vehicle can be removed without losing trip history",
+      "CAR-2000" not in deleted_page
+      and q("SELECT deleted_at FROM vehicle WHERE license_plate='CAR-2000'")[0]["deleted_at"] is not None
+      and q("SELECT license_plate FROM trip WHERE trip_id=%s", trip["trip_id"])[0]["license_plate"] == "CAR-2000")
 check("cancel after completion refused", "無法取消" in post(alice, f"/passenger/cancel/{rid['request_id']}"))
 
 # pay / rate
-post(alice, f"/passenger/pay/{trip['trip_id']}", type="card")
+detail_url = f"/passenger/history/{rid['request_id']}"
+history = alice.get("/passenger/history").get_data(as_text=True)
+check("passenger list links to a detail page and displays time without seconds",
+      f'href="{detail_url}"' in history and '>付款方式</th>' in history
+      and re.search(r'<time datetime="[^"]+">\d{2}/\d{2} \d{2}:\d{2}</time>', history) is not None)
+check("another passenger cannot view trip details", bob.get(detail_url).status_code == 404)
+payment_result = post(alice, f"/passenger/pay/{trip['trip_id']}", type="card")
+check("payment returns to the ride details",
+      "行程詳情" in payment_result and "信用卡" in payment_result and "已付款" in payment_result)
 check("payment succeeded", q("SELECT payment_status,amount FROM payment")[0]["payment_status"] == "succeeded")
 check("double pay refused", "已付款" in post(alice, f"/passenger/pay/{trip['trip_id']}", type="cash"))
 post(alice, f"/passenger/rate/{trip['trip_id']}", score="5", comment="很棒")
@@ -64,6 +131,10 @@ check("driver rating returns to trip history with route and passenger review",
       and "台大正門" in driver_history and "台北 101" in driver_history and "很棒" in driver_history)
 check("driver history is restricted to drivers", alice.get("/driver/history").location == "/login")
 check("2 ratings", len(q("SELECT 1 FROM rating")) == 2)
+detail = alice.get(detail_url).get_data(as_text=True)
+check("ride details show all sections, the assigned vehicle and both ratings",
+      all(label in detail for label in ("行程資訊", "司機與車輛資訊", "付款資訊", "行程評價", "行程時間",
+                                       "CAR-2000", "Corolla Cross", "台大正門", "台北 101", "很棒", "ok")))
 check("duplicate rating refused", "評價過" in post(alice, f"/passenger/rate/{trip['trip_id']}", score="1", comment=""))
 check("bob cannot rate alice's trip", "僅能評價" in post(bob, f"/passenger/rate/{trip['trip_id']}", score="1", comment=""))
 driver_home = d2.get("/driver").get_data(as_text=True)

@@ -1,6 +1,7 @@
 (function () {
   const P = window.PAGE;
   const map = makeMap('map', P.mapData ? P.mapData.pickup : TAIPEI, 14);
+  new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true })).observe(map.getContainer());
   const $ = id => document.getElementById(id);
   const overlay = window.matchMedia('(min-width: 1051px)');
   const fitPoints = points => map.fitBounds(L.latLngBounds(points).pad(.25), {
@@ -61,7 +62,7 @@
   const hexLayer = L.layerGroup().addTo(map);
   let highlightedButton = null;
   function clearHighlight() {
-    highlightedButton?.classList.remove('is-highlighted');
+    highlightedButton?.setAttribute('aria-pressed', 'false');
     highlightedButton = null;
   }
   function clearHighlightOutsideSelection(event) {
@@ -75,7 +76,7 @@
     button.addEventListener('click', () => {
       clearHighlight();
       highlightedButton = button;
-      button.classList.add('is-highlighted');
+      button.setAttribute('aria-pressed', 'true');
     });
   });
 

@@ -43,7 +43,7 @@ def available_drivers_in_disk(db, lat, lng, radius):
         """SELECT d.user_id, dl.latitude, dl.longitude
            FROM driver d JOIN driver_location dl ON dl.driver_id = d.user_id
            WHERE d.status = 'available'
-             AND EXISTS (SELECT 1 FROM vehicle v WHERE v.driver_id = d.user_id)"""
+             AND EXISTS (SELECT 1 FROM vehicle v WHERE v.driver_id = d.user_id AND v.deleted_at IS NULL)"""
     ).fetchall()
     return [r for r in rows if cell(r["latitude"], r["longitude"]) in disk]
 
@@ -57,7 +57,7 @@ def set_driver_status(db, driver_id, status):
     new = "available" if status == "online" else "offline"
     if new == "available":
         has_loc = db.execute("SELECT 1 FROM driver_location WHERE driver_id=%s", (driver_id,)).fetchone()
-        has_car = db.execute("SELECT 1 FROM vehicle WHERE driver_id=%s", (driver_id,)).fetchone()
+        has_car = db.execute("SELECT 1 FROM vehicle WHERE driver_id=%s AND deleted_at IS NULL", (driver_id,)).fetchone()
         if not has_loc:
             raise ServiceError("請先更新目前位置")
         if not has_car:
@@ -74,6 +74,49 @@ def update_location(db, driver_id, lat, lng):
              longitude=excluded.longitude, updated_at=excluded.updated_at""",
         (driver_id, lat, lng),
     )
+
+
+def add_vehicle(db, driver_id, plate, brand, model, color):
+    with db.transaction():
+        db.execute("SELECT 1 FROM driver WHERE user_id=%s FOR UPDATE", (driver_id,))
+        db.execute(
+            """INSERT INTO vehicle(license_plate,driver_id,brand,model,color,is_in_use)
+               VALUES (%s,%s,%s,%s,%s, NOT EXISTS (
+                   SELECT 1 FROM vehicle WHERE driver_id=%s AND is_in_use
+               ))""",
+            (plate, driver_id, brand, model, color, driver_id),
+        )
+
+
+def use_vehicle(db, driver_id, plate):
+    with db.transaction():
+        driver = db.execute("SELECT status FROM driver WHERE user_id=%s FOR UPDATE", (driver_id,)).fetchone()
+        if driver["status"] == "busy":
+            raise ServiceError("行程進行中，完成後才能切換車輛。")
+        vehicle = db.execute(
+            "SELECT is_in_use FROM vehicle WHERE driver_id=%s AND license_plate=%s AND deleted_at IS NULL",
+            (driver_id, plate)).fetchone()
+        if vehicle is None:
+            raise ServiceError("請選擇您自己的車輛。")
+        if vehicle["is_in_use"]:
+            return
+        db.execute("UPDATE vehicle SET is_in_use=FALSE WHERE driver_id=%s AND is_in_use", (driver_id,))
+        db.execute("UPDATE vehicle SET is_in_use=TRUE WHERE driver_id=%s AND license_plate=%s", (driver_id, plate))
+
+
+def delete_vehicle(db, driver_id, plate):
+    with db.transaction():
+        db.execute("SELECT 1 FROM driver WHERE user_id=%s FOR UPDATE", (driver_id,))
+        vehicle = db.execute(
+            "SELECT is_in_use, deleted_at FROM vehicle WHERE driver_id=%s AND license_plate=%s",
+            (driver_id, plate)).fetchone()
+        if vehicle is None:
+            raise ServiceError("請選擇您自己的車輛。")
+        if vehicle["is_in_use"]:
+            raise ServiceError("請先切換車輛，再刪除這輛車。")
+        if vehicle["deleted_at"] is None:
+            db.execute("UPDATE vehicle SET deleted_at=LOCALTIMESTAMP(0) WHERE driver_id=%s AND license_plate=%s",
+                       (driver_id, plate))
 
 
 # ---------- ride requests / dispatch ----------
@@ -157,10 +200,13 @@ def respond(db, driver_id, request_id, accept, license_plate=None):
                          (driver_id,)).fetchone()
         if drv["status"] != "available":
             raise ServiceError("您目前不具接單資格")
-        car = db.execute("SELECT 1 FROM vehicle WHERE license_plate=%s AND driver_id=%s",
-                         (license_plate, driver_id)).fetchone()
+        car = db.execute(
+            "SELECT license_plate FROM vehicle WHERE driver_id=%s AND is_in_use AND deleted_at IS NULL",
+            (driver_id,)).fetchone()
         if not car:
-            raise ServiceError("請選擇您自己的車輛")
+            raise ServiceError("請先在車輛管理選擇使用中的車輛。")
+        if license_plate and license_plate != car["license_plate"]:
+            raise ServiceError("使用中的車輛已變更，請確認後再接單。")
         db.execute("""UPDATE dispatch_notification SET response_status='accepted',
                       responded_at=LOCALTIMESTAMP(0)
                       WHERE request_id=%s AND driver_id=%s""", (request_id, driver_id))
@@ -172,7 +218,7 @@ def respond(db, driver_id, request_id, accept, license_plate=None):
         tid = db.execute(
             """INSERT INTO trip(request_id, driver_id, license_plate, fare)
                VALUES (%s,%s,%s,%s) RETURNING trip_id""",
-            (request_id, driver_id, license_plate, req["estimated_fare"])).fetchone()["trip_id"]
+            (request_id, driver_id, car["license_plate"], req["estimated_fare"])).fetchone()["trip_id"]
         db.execute("COMMIT")
         return tid
     except Exception:

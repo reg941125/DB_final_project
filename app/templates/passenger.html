@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
 {% block dashboard_actions %}
-  <a class="btn quiet history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
+  <a class="btn history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
 {% endblock %}
 {% macro fare_summary(amount=none) %}
 <div class="fare-summary">
@@ -29,7 +29,7 @@
 
   <aside class="map-controls" aria-label="叫車操作">
   {% if not active %}
-    <div class="card glass passenger-card" tabindex="0">
+    <div class="card glass passenger-card booking-card">
       {% for kind, label in [('pickup', '出發點'), ('dest', '目的地')] %}
       <fieldset class="booking-point">
         <legend>{{ label }}</legend>
@@ -41,10 +41,10 @@
           </select>
         </div>
         <div class="booking-point-actions">
-          <button type="button" data-map-point="{{ kind }}" aria-label="在地圖選擇{{ label }}">
+          <button type="button" aria-pressed="false" data-map-point="{{ kind }}" aria-label="在地圖選擇{{ label }}">
             {{ icon('pin') }} 地圖選點
           </button>
-          <button type="button" data-locate-point="{{ kind }}" aria-label="使用目前位置作為{{ label }}">
+          <button type="button" aria-pressed="false" data-locate-point="{{ kind }}" aria-label="使用目前位置作為{{ label }}">
             {{ icon('locate') }} 使用目前位置
           </button>
         </div>
@@ -69,7 +69,7 @@
     {% set unavailable = r.status == 'unavailable' %}
     {% set step = {'pending':0,'assigned':1,'arrived':2,'ongoing':3}[t.status if t else 'pending'] %}
     {% set can_cancel = r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
-    <div class="card glass passenger-card" tabindex="0">
+    <div class="card glass passenger-card">
       {% if t %}<h2 class="trip-heading"><span class="badge {{ t.status }}">{{ t.status|zh }}</span></h2>{% endif %}
       {{ steps(['媒合司機','司機前往','司機抵達','行程中'], step) }}
       <div class="trip-details">

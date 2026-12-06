@@ -2,6 +2,17 @@
 <svg class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
 {%- endmacro %}
 
+{% set vehicle_palette = {
+  '白色': '#ffffff', '黑色': '#16181d', '銀色': '#b8bec7', '灰色': '#737c89',
+  '紅色': '#d74848', '藍色': '#3474d6', '深藍色': '#233f74', '淺藍色': '#85bfeb',
+  '綠色': '#398c64', '黃色': '#e7c344', '橘色': '#e88a42', '棕色': '#845c48',
+  '米色': '#ded0af', '金色': '#bd9750', '紫色': '#8b62bf', '粉紅色': '#e291ae', '其他': '#a8aeb8'
+} %}
+
+{% macro vehicle_swatch(color) -%}
+<span class="vehicle-swatch" style="--vehicle-swatch: {{ vehicle_palette.get(color) or vehicle_palette.get(color ~ '色') or vehicle_palette['其他'] }}" aria-hidden="true"></span>
+{%- endmacro %}
+
 {% macro password_field(id, autocomplete=none) %}
 <div class="field">
   <label for="{{ id }}">密碼</label>
@@ -34,4 +45,26 @@
   <input name="comment" aria-label="評論" placeholder="留下評論" maxlength="500">
   <button type="submit">送出</button>
 </form>
+{% endmacro %}
+
+{% macro ride_record_status(status) %}
+<span class="badge {{ status }}">{{ '媒合失敗' if status == 'unavailable' else status|zh }}</span>
+{% endmacro %}
+
+{% macro payment_record_status(record) %}
+  {% if record.payment_status %}
+    <span class="badge {{ record.payment_status }}">{{ '付款處理中' if record.payment_status == 'pending' else record.payment_status|zh }}</span>
+  {% elif record.trip_status == 'completed' %}
+    <span class="muted">尚未付款</span>
+  {% else %}
+    <span class="muted">未收費</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro rating_score(score, empty='—') %}
+  {% if score is not none %}
+    <span class="rating-score">{{ icon('star') }} {{ '%.1f'|format(score) }}</span>
+  {% else %}
+    <span class="muted">{{ empty }}</span>
+  {% endif %}
 {% endmacro %}

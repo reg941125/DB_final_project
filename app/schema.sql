@@ -33,7 +33,9 @@ CREATE TABLE vehicle (
         REFERENCES driver(user_id) ON DELETE RESTRICT ON UPDATE CASCADE,
     brand         VARCHAR(50) NOT NULL,
     model         VARCHAR(50) NOT NULL,
-    color         VARCHAR(30) NOT NULL
+    color         VARCHAR(30) NOT NULL,
+    is_in_use     BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at    TIMESTAMP(0)
 );
 
 CREATE TABLE driver_location (
@@ -112,3 +114,4 @@ CREATE TABLE rating (
 CREATE INDEX idx_request_passenger ON ride_request(passenger_id, status);
 CREATE INDEX idx_dispatch_driver   ON dispatch_notification(driver_id, response_status);
 CREATE INDEX idx_trip_driver       ON trip(driver_id, status);
+CREATE UNIQUE INDEX idx_vehicle_one_in_use ON vehicle(driver_id) WHERE is_in_use;

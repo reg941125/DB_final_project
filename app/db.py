@@ -49,5 +49,37 @@ def init_db(url):
         c.execute(SCHEMA.read_text(encoding="utf-8"))
 
 
+def ensure_vehicle_selection(url):
+    """Upgrade existing databases without rebuilding tables or overwriting selections."""
+    with connect(url) as db:
+        metadata = db.execute("""
+            SELECT to_regclass('idx_vehicle_one_in_use') AS idx,
+                   EXISTS (
+                       SELECT 1 FROM pg_attribute
+                       WHERE attrelid='vehicle'::regclass AND attname='deleted_at' AND NOT attisdropped
+                   ) AS has_deleted_at
+        """).fetchone()
+        with db.transaction():
+            if not metadata["has_deleted_at"]:
+                db.execute("ALTER TABLE vehicle ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP(0)")
+            if metadata["idx"]:
+                return
+            db.execute("ALTER TABLE vehicle ADD COLUMN IF NOT EXISTS is_in_use BOOLEAN NOT NULL DEFAULT FALSE")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_vehicle_one_in_use ON vehicle(driver_id) WHERE is_in_use")
+            db.execute("""
+                UPDATE vehicle SET is_in_use=TRUE
+                WHERE license_plate IN (
+                    SELECT DISTINCT ON (v.driver_id) v.license_plate
+                    FROM vehicle v
+                    LEFT JOIN trip t ON t.driver_id=v.driver_id AND t.license_plate=v.license_plate
+                                    AND t.status IN ('assigned','arrived','ongoing')
+                    WHERE v.deleted_at IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM vehicle selected WHERE selected.driver_id=v.driver_id AND selected.is_in_use
+                    )
+                    ORDER BY v.driver_id, (t.trip_id IS NOT NULL) DESC, v.license_plate
+                )
+            """)
+
+
 def default_url():
     return os.environ.get("DATABASE_URL", "postgresql://postgres@localhost:5432/ride_hailing")
