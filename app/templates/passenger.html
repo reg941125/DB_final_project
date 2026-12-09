@@ -8,9 +8,9 @@
 {% block dashboard_actions %}
   <a class="btn history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
 {% endblock %}
-{% macro fare_summary(amount=none) %}
+{% macro fare_summary(amount=none, note=none) %}
 <div class="fare-summary">
-  <div>預估車資<br><small>起跳 ${{ base_fare }} ＋每公里 ${{ per_km }}</small></div>
+  <div>{{ '預估車資' if amount is none else '本次車資' }}<br><small>{{ note or '起跳 $%s ＋每公里 $%s'|format(base_fare, per_km) }}</small></div>
   {% if amount is none %}<div class="fare" id="fare" aria-live="polite">—</div>
   {% else %}<div class="fare">${{ '%.0f'|format(amount) }}</div>{% endif %}
 </div>
@@ -58,6 +58,15 @@
         </dl>
         {{ fare_summary() }}
         <form method="post" action="{{ url_for('p_request') }}">
+          <fieldset class="payment-picker">
+            <legend>付款方式</legend>
+            <div class="role-picker">
+              <label class="btn"><input type="radio" name="payment_type" value="card" checked><span>{{ icon('wallet') }} 信用卡</span></label>
+              <label class="btn"><input type="radio" name="payment_type" value="cash"><span>現金</span></label>
+            </div>
+            <p class="payment-hint" data-method="card">媒合成功時扣款，取消行程將全額退款</p>
+            <p class="payment-hint" data-method="cash">請於下車前以現金支付</p>
+          </fieldset>
           <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
           <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
           <button class="primary block" id="submit" disabled>確認叫車</button>
@@ -106,7 +115,11 @@
       {% endif %}
       </div>
       <div class="passenger-card-footer">
-        {{ fare_summary(r.estimated_fare) }}
+        {% if r.payment_type == 'cash' %}{% set pay_note = '現金 · 請於下車前支付' %}
+        {% elif t %}{% set pay_note = '信用卡 · 已於媒合時扣款' %}
+        {% elif unavailable %}{% set pay_note = '信用卡 · 未扣款' %}
+        {% else %}{% set pay_note = '信用卡 · 媒合成功後扣款' %}{% endif %}
+        {{ fare_summary(r.estimated_fare, pay_note) }}
         {% if can_cancel %}
           <button class="danger block" type="button" id="open-cancel-ride" aria-haspopup="dialog" aria-controls="cancel-ride">取消叫車</button>
         {% elif unavailable %}
@@ -117,7 +130,8 @@
     {% if can_cancel %}
     <dialog class="dialog" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
       <h2 class="dialog-title" id="cancel-ride-title">取消這次叫車？</h2>
-      <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。</p>
+      <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。
+        {%- if t and r.payment_type != 'cash' %}已扣款的 NT${{ '%.0f'|format(r.estimated_fare) }} 將全額退回信用卡。{% endif %}</p>
       <div class="dialog-actions">
         <form method="dialog"><button type="submit" autofocus>繼續叫車</button></form>
         <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">

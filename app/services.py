@@ -130,7 +130,17 @@ def active_request(db, passenger_id):
     ).fetchone()
 
 
-def create_request(db, passenger_id, plat, plng, dlat, dlng):
+PAYMENT_METHODS = ("card", "cash")
+
+
+def record_payment(db, trip_id, amount, status, ptype):
+    db.execute("""INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
+                  VALUES (%s, LOCALTIMESTAMP(0), %s, %s, %s)""", (trip_id, amount, status, ptype))
+
+
+def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type):
+    if payment_type not in PAYMENT_METHODS:
+        raise ServiceError("請選擇付款方式")
     check_coord(plat, plng)
     check_coord(dlat, dlng)
     db.execute("BEGIN")
@@ -142,9 +152,9 @@ def create_request(db, passenger_id, plat, plng, dlat, dlng):
         fare = estimate_fare(plat, plng, dlat, dlng)
         rid = db.execute(
             """INSERT INTO ride_request(passenger_id, pickup_latitude, pickup_longitude,
-               destination_latitude, destination_longitude, estimated_fare)
-               VALUES (%s,%s,%s,%s,%s,%s) RETURNING request_id""",
-            (passenger_id, plat, plng, dlat, dlng, fare),
+               destination_latitude, destination_longitude, estimated_fare, payment_type)
+               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING request_id""",
+            (passenger_id, plat, plng, dlat, dlng, fare, payment_type),
         ).fetchone()["request_id"]
         expand_search(db, rid)
         db.execute("COMMIT")
@@ -219,6 +229,9 @@ def respond(db, driver_id, request_id, accept, license_plate=None):
             """INSERT INTO trip(request_id, driver_id, license_plate, fare)
                VALUES (%s,%s,%s,%s) RETURNING trip_id""",
             (request_id, driver_id, car["license_plate"], req["estimated_fare"])).fetchone()["trip_id"]
+        if req["payment_type"] != "cash":
+            # card: charge the confirmed fare as soon as a driver is matched
+            record_payment(db, tid, req["estimated_fare"], "succeeded", req["payment_type"])
         db.execute("COMMIT")
         return tid
     except Exception:
@@ -241,6 +254,7 @@ def cancel_request(db, passenger_id, request_id):
         elif req["status"] == "matched" and trip and trip["status"] in ("assigned", "arrived"):
             db.execute("UPDATE trip SET status='cancelled' WHERE trip_id=%s", (trip["trip_id"],))
             db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (trip["driver_id"],))
+            refund_payment(db, trip["trip_id"])
         else:
             raise ServiceError("行程已開始或請求已結束,無法取消")
         db.execute("""UPDATE ride_request SET status='cancelled',
@@ -249,6 +263,16 @@ def cancel_request(db, passenger_id, request_id):
     except Exception:
         db.execute("ROLLBACK")
         raise
+
+
+def refund_payment(db, trip_id):
+    """Refund a charge taken at match time; the original charge row is kept for the record."""
+    charged = db.execute("""SELECT amount, payment_type FROM payment
+                            WHERE trip_id=%s AND payment_status='succeeded'""", (trip_id,)).fetchone()
+    refunded = db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='refunded'",
+                          (trip_id,)).fetchone()
+    if charged and not refunded:
+        record_payment(db, trip_id, charged["amount"], "refunded", charged["payment_type"])
 
 
 # ---------- trip lifecycle ----------
@@ -267,6 +291,13 @@ def advance_trip(db, driver_id, trip_id):
             db.execute("UPDATE trip SET status=%s, end_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
                        (new, trip_id))
             db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (driver_id,))
+            method = db.execute("SELECT payment_type FROM ride_request WHERE request_id=%s",
+                                (t["request_id"],)).fetchone()["payment_type"]
+            paid = db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='succeeded'",
+                              (trip_id,)).fetchone()
+            if method == "cash" and not paid:
+                # demo: cash is handed over before getting out, so the trip completes as paid
+                record_payment(db, trip_id, t["fare"], "succeeded", "cash")
         else:
             db.execute("UPDATE trip SET status=%s WHERE trip_id=%s", (new, trip_id))
         db.execute("COMMIT")
@@ -276,28 +307,6 @@ def advance_trip(db, driver_id, trip_id):
 
 
 # ---------- payment / rating ----------
-def pay(db, passenger_id, trip_id, ptype):
-    if ptype not in ("cash", "card", "mobile"):
-        raise ServiceError("無效付款方式")
-    db.execute("BEGIN")
-    try:
-        t = db.execute("""SELECT t.* FROM trip t JOIN ride_request r USING(request_id)
-                          WHERE t.trip_id=%s AND r.passenger_id=%s FOR UPDATE OF t""",
-                       (trip_id, passenger_id)).fetchone()
-        if not t or t["status"] != "completed":
-            raise ServiceError("僅能對已完成的行程付款")
-        if db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='succeeded'",
-                      (trip_id,)).fetchone():
-            raise ServiceError("此行程已付款")
-        db.execute("""INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
-                      VALUES (%s, LOCALTIMESTAMP(0), %s, 'succeeded', %s)""",
-                   (trip_id, t["fare"], ptype))
-        db.execute("COMMIT")
-    except Exception:
-        db.execute("ROLLBACK")
-        raise
-
-
 def rate(db, user_id, role, trip_id, score, comment):
     if score not in range(1, 6):
         raise ServiceError("評分需為 1~5")

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon, ride_record_status, segmented, filter_chips %}
 {% set payment_labels = {'succeeded': '付款成功', 'failed': '付款失敗', 'pending': '付款處理中', 'refunded': '已退款'} %}
+{% set payment_events = {'succeeded': '媒合時扣款', 'refunded': '取消行程退款', 'failed': '付款失敗', 'pending': '付款處理中'} %}
 {% block page_class %}history-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
@@ -41,7 +42,11 @@
                   </span>
                   <span class="record-row-end">
                     <strong class="record-row-amount">NT${{ '{:,.0f}'.format(h.fare if h.fare is not none else h.estimated_fare) }}</strong>
-                    <span class="record-row-note">{% if h.payment_type %}{{ h.payment_type|zh }}{% elif status == 'completed' %}—{% else %}未收費{% endif %}</span>
+                    <span class="record-row-note">
+                      {%- if h.payment_status == 'refunded' %}{{ h.payment_type|zh }} · 已退款
+                      {%- elif h.payment_status or h.category == 'active' or status == 'completed' %}{{ h.payment_type|zh }}
+                      {%- else %}未收費{% endif -%}
+                    </span>
                   </span>
                 </a>
               </li>
@@ -59,14 +64,14 @@
 <section class="record-panel" role="tabpanel" id="panel-payments" aria-labelledby="tab-payments"{% if view != 'payments' %} hidden{% endif %}>
   <div class="stat-grid">
     <div class="card stat-card">
-      <span class="stat-label">已付款總額</span>
+      <span class="stat-label">實付總額</span>
       <strong class="stat-value">NT${{ '{:,.0f}'.format(paid_total) }}</strong>
-      <span class="stat-caption">{{ paid_count }} 筆付款成功</span>
+      <span class="stat-caption">扣除退款後的金額</span>
     </div>
     <div class="card stat-card">
       <span class="stat-label">付款紀錄</span>
       <strong class="stat-value">{{ payments|length }} <small>筆</small></strong>
-      <span class="stat-caption">包含每一次付款嘗試</span>
+      <span class="stat-caption">{{ charge_count }} 筆付款{% if refund_count %} · {{ refund_count }} 筆退款{% endif %}</span>
     </div>
   </div>
   {% if payments %}
@@ -79,11 +84,11 @@
               <span class="record-row-heading"><span class="record-row-title">{{ p.pickup_short }} → {{ p.destination_short }}</span><span class="badge {{ p.payment_status }}">{{ payment_labels.get(p.payment_status, p.payment_status) }}</span></span>
               <span class="record-row-sub">
                 {%- if p.payment_time %}<time datetime="{{ p.payment_time.isoformat() }}">{{ p.payment_time.strftime('%m/%d %H:%M') }}</time> · {% endif -%}
-                {{ p.payment_type|zh }}{% if p.attempts > 1 %} · 第 {{ p.attempt }} 次付款{% endif %}
+                {{ p.payment_type|zh }} · {{ '行程完成時收款' if p.payment_status == 'succeeded' and p.payment_type == 'cash' else payment_events.get(p.payment_status, p.payment_status) }}
               </span>
             </span>
             <span class="record-row-end">
-              <strong class="record-row-amount{% if p.payment_status == 'failed' %} is-void{% endif %}">NT${{ '{:,.0f}'.format(p.amount) }}</strong>
+              <strong class="record-row-amount{% if p.payment_status == 'failed' %} is-void{% endif %}">{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
             </span>
           </a>
         </li>

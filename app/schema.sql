@@ -58,7 +58,10 @@ CREATE TABLE ride_request (
     estimated_fare        DECIMAL(10,2) NOT NULL CHECK (estimated_fare >= 0),
     status                VARCHAR(20) NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending','matched','unavailable','cancelled','expired')),
-    cancelled_at          TIMESTAMP(0)
+    cancelled_at          TIMESTAMP(0),
+    -- chosen when requesting: card is charged on match (refunded if cancelled), cash is paid at completion
+    payment_type          VARCHAR(20) NOT NULL DEFAULT 'card'
+        CHECK (payment_type IN ('cash','card','mobile'))
 );
 
 CREATE TABLE dispatch_notification (

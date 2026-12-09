@@ -49,6 +49,13 @@ def init_db(url):
         c.execute(SCHEMA.read_text(encoding="utf-8"))
 
 
+def ensure_payment_choice(url):
+    """Upgrade existing databases: requests remember the payment method chosen when booking."""
+    with connect(url) as db:
+        db.execute("""ALTER TABLE ride_request ADD COLUMN IF NOT EXISTS payment_type VARCHAR(20) NOT NULL
+                      DEFAULT 'card' CHECK (payment_type IN ('cash','card','mobile'))""")
+
+
 def ensure_vehicle_selection(url):
     """Upgrade existing databases without rebuilding tables or overwriting selections."""
     with connect(url) as db:

@@ -75,6 +75,7 @@ def create_app(database_url=None):
         dbm.init_db(app.config["DATABASE_URL"])
     else:
         dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
+        dbm.ensure_payment_choice(app.config["DATABASE_URL"])
 
     # ---------- helpers ----------
     def login_required(role):
@@ -227,16 +228,14 @@ def create_app(database_url=None):
         history = db.execute(
             """SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
                       t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
-                      p.payment_type, p.payment_status, p.payment_time,
-                      EXISTS(SELECT 1 FROM payment p WHERE p.trip_id=t.trip_id
-                             AND p.payment_status='succeeded') AS paid,
+                      p.payment_status, p.payment_time,
                       given.score AS given_score, given.comment AS given_comment,
                       received.score AS received_score, received.comment AS received_comment
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
                LEFT JOIN app_user u ON u.user_id=t.driver_id
                LEFT JOIN vehicle v ON v.license_plate=t.license_plate
                LEFT JOIN LATERAL (
-                   SELECT payment_type, payment_status, payment_time FROM payment
+                   SELECT payment_status, payment_time FROM payment
                    WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
                ) p ON TRUE
                LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'
@@ -258,17 +257,17 @@ def create_app(database_url=None):
         counts.update(all=len(history), todo=sum(h["needs_rating"] for h in history))
         payments = db.execute(
             """SELECT p.*, t.request_id, r.pickup_latitude, r.pickup_longitude,
-                      r.destination_latitude, r.destination_longitude,
-                      ROW_NUMBER() OVER (PARTITION BY p.trip_id ORDER BY p.payment_id) AS attempt,
-                      COUNT(*) OVER (PARTITION BY p.trip_id) AS attempts
+                      r.destination_latitude, r.destination_longitude
                FROM payment p JOIN trip t USING(trip_id) JOIN ride_request r USING(request_id)
                WHERE r.passenger_id=%s
                ORDER BY p.payment_time DESC NULLS LAST, p.payment_id DESC""", (uid,)).fetchall()
         add_ride_locations(payments)
-        paid = [p for p in payments if p["payment_status"] == "succeeded"]
+        total = lambda status: sum(p["amount"] for p in payments if p["payment_status"] == status)
         return render_template("passenger_history.html", groups=group_by_day(history, "request_time"),
                                counts=counts, payments=payments,
-                               paid_total=sum(p["amount"] for p in paid), paid_count=len(paid),
+                               paid_total=total("succeeded") - total("refunded"),
+                               charge_count=sum(p["payment_status"] == "succeeded" for p in payments),
+                               refund_count=sum(p["payment_status"] == "refunded" for p in payments),
                                view="payments" if request.args.get("view") == "payments" else "trips")
 
     @app.get("/passenger/history/<int:rid>")
@@ -284,11 +283,13 @@ def create_app(database_url=None):
             average = db.execute(
                 """SELECT AVG(g.score) AS score FROM rating g JOIN trip t USING(trip_id)
                    WHERE t.driver_id=%s AND g.type='passenger'""", (record["driver_id"],)).fetchone()["score"]
-        duration = None
-        if record["start_time"] is not None and record["end_time"] is not None:
-            duration = max(0, int((record["end_time"] - record["start_time"]).total_seconds() // 60))
-        return render_template("passenger_history_detail.html", record=record,
-                               driver_average=average, duration_minutes=duration)
+        payments = []
+        if record["trip_id"] is not None:
+            payments = db.execute("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id",
+                                  (record["trip_id"],)).fetchall()
+        return render_template("passenger_history_detail.html", record=record, payments=payments,
+                               driver_average=average,
+                               duration_minutes=minutes_between(record["start_time"], record["end_time"]))
 
     @app.post("/passenger/request")
     @login_required("passenger")
@@ -296,7 +297,8 @@ def create_app(database_url=None):
         def go():
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
-            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng)
+            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng,
+                                      request.form.get("payment_type"))
         rid = guarded(go)
         return redirect(url_for("passenger", ride=rid))
 
@@ -305,13 +307,6 @@ def create_app(database_url=None):
     def p_cancel(rid):
         guarded(svc.cancel_request, dbm.get_db(), session["user_id"], rid)
         return redirect(url_for("passenger"))
-
-    @app.post("/passenger/pay/<int:tid>")
-    @login_required("passenger")
-    def p_pay(tid):
-        db, uid = dbm.get_db(), session["user_id"]
-        guarded(svc.pay, db, uid, tid, request.form.get("type"))
-        return redirect(passenger_record_url(db, uid, tid))
 
     @app.post("/passenger/rate/<int:tid>")
     @login_required("passenger")

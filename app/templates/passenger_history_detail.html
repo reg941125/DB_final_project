@@ -87,17 +87,21 @@
       <h2>{{ icon('wallet') }} 付款資訊</h2>
       <p class="record-amount">NT${{ '{:,.0f}'.format(fare) }}</p>
       <dl class="kv">
-        <dt>付款方式</dt><dd>{{ record.payment_type|zh if record.payment_type else '—' }}</dd>
-        <dt>付款時間</dt><dd>{{ show_time(record.payment_time) }}</dd>
+        <dt>付款方式</dt><dd>{{ record.payment_type|zh }}</dd>
         <dt>付款狀態</dt><dd>{{ payment_record_status(record) }}</dd>
       </dl>
-      {% if status == 'completed' and not record.paid %}
-      <form class="row record-form" method="post" action="{{ url_for('p_pay', tid=record.trip_id) }}">
-        <select name="type" aria-label="付款方式">
-          <option value="cash">現金</option><option value="card">信用卡</option><option value="mobile">行動支付</option>
-        </select>
-        <button class="primary" type="submit">付款</button>
-      </form>
+      {% if payments %}
+        <ol class="payment-timeline" aria-label="付款明細">
+          {% for p in payments %}
+            <li>
+              <span class="muted">{{ show_time(p.payment_time) }}</span>
+              <span>{{ {'succeeded': '扣款' if p.payment_type == 'card' else '收款', 'refunded': '退款', 'failed': '付款失敗', 'pending': '處理中'}.get(p.payment_status, p.payment_status) }}</span>
+              <strong>{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="muted">{{ '現金將於行程完成時收取。' if record.payment_type == 'cash' else '尚無付款紀錄。' }}</p>
       {% endif %}
     </section>
     {% if status == 'completed' %}
