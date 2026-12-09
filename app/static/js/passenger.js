@@ -4,9 +4,10 @@
   new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true })).observe(map.getContainer());
   const $ = id => document.getElementById(id);
   const overlay = window.matchMedia('(min-width: 1051px)');
+  const mobile = window.matchMedia('(max-width: 767px)');
   const fitPoints = points => map.fitBounds(L.latLngBounds(points).pad(.25), {
     paddingTopLeft: [24, 24],
-    paddingBottomRight: [overlay.matches ? 392 : 24, 88],
+    paddingBottomRight: [overlay.matches ? 392 : 24, mobile.matches ? 68 : 88],
     maxZoom: 16,
     animate: false
   });
@@ -60,10 +61,12 @@
     dest: { kind: 'destination', label: '下', tip: '目的地(可拖曳)' }
   };
   const hexLayer = L.layerGroup().addTo(map);
+  const mapHint = $('map-point-hint');
   let highlightedButton = null;
   function clearHighlight() {
     highlightedButton?.setAttribute('aria-pressed', 'false');
     highlightedButton = null;
+    mapHint.hidden = true;
   }
   function clearHighlightOutsideSelection(event) {
     if (!highlightedButton || highlightedButton.contains(event.target)) return;
@@ -77,6 +80,11 @@
       clearHighlight();
       highlightedButton = button;
       button.setAttribute('aria-pressed', 'true');
+      if (mobile.matches && button.dataset.mapPoint) {
+        mapHint.hidden = false;
+        mapHint.textContent = button.dataset.mapPoint === 'pickup' ? '點選地圖設定出發點' : '點選地圖設定目的地';
+        map.getContainer().scrollIntoView({ block: 'start' });
+      }
     });
   });
 
@@ -118,8 +126,13 @@
   map.on('click', e => {
     const kind = highlightedButton?.dataset.mapPoint;
     if (!kind) return;
+    const button = highlightedButton;
     setPoint(kind, [e.latlng.lat, e.latlng.lng]);
     clearHighlight();
+    if (mobile.matches) {
+      button.focus({ preventScroll: true });
+      button.closest('fieldset').scrollIntoView({ block: 'nearest' });
+    }
   });
 
   document.querySelectorAll('[data-locate-point]').forEach(button => {

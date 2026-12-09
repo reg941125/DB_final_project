@@ -19,6 +19,7 @@
 <div class="layout passenger-layout">
   <div class="map-wrap">
     <div id="map" role="region" aria-label="行程地圖"></div>
+    {% if not active %}<p class="notice map-notice" id="map-point-hint" role="status" hidden></p>{% endif %}
     <div class="legend">
       <span><i class="legend-gps"></i>我的位置</span>
       <span><i class="legend-pickup"></i>上車點</span>
@@ -30,6 +31,7 @@
   <aside class="map-controls" aria-label="叫車操作">
   {% if not active %}
     <div class="card glass passenger-card booking-card">
+      <h2 class="mobile-booking-title">規劃行程</h2>
       {% for kind, label in [('pickup', '出發點'), ('dest', '目的地')] %}
       <fieldset class="booking-point">
         <legend>{{ label }}</legend>
@@ -52,8 +54,8 @@
       {% endfor %}
       <div class="passenger-card-footer">
         <dl class="kv">
-          <dt>出發點</dt><dd id="pickup-txt" aria-live="polite">尚未設定</dd>
-          <dt>目的地</dt><dd id="dest-txt" aria-live="polite">尚未設定</dd>
+          <dt class="booking-location-summary">出發點</dt><dd class="booking-location-summary" id="pickup-txt" aria-live="polite">尚未設定</dd>
+          <dt class="booking-location-summary">目的地</dt><dd class="booking-location-summary" id="dest-txt" aria-live="polite">尚未設定</dd>
           <dt>直線距離</dt><dd id="dist">—</dd>
         </dl>
         {{ fare_summary() }}

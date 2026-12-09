@@ -135,6 +135,7 @@ h3 { font-size: var(--fs-headline); font-weight: 600; }
 .back-link .icon { transform: rotate(180deg); }
 .who { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; margin-inline-end: var(--s1); }
 .who .icon { width: 18px; height: 18px; }
+.mobile-tabs, .mobile-booking-title { display: none; }
 
 /* ==========================================================================
    Layout primitives
@@ -701,18 +702,7 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
   .passenger-card .fare-summary { padding: var(--s1) var(--s15); }
   .passenger-card .matching-radar { width: min(100%, 112px); margin-bottom: var(--s1); }
 }
-@media (max-width: 767px) and (orientation: portrait) {
-  .driver-home .container { padding-block: var(--s1); }
-  .driver-layout { grid-template: minmax(0, 28%) minmax(0, 1fr) / minmax(0, 1fr); gap: var(--s1); }
-  .driver-layout .map-controls { grid-template-rows: clamp(104px, 20dvh, 144px) minmax(0, 1fr) clamp(88px, 13dvh, 104px); gap: var(--s1); }
-}
-@media (max-width: 767px) and (orientation: landscape) {
-  .driver-home .container { padding-block: var(--s1); }
-  .driver-layout { grid-template-columns: minmax(0, 1fr) minmax(288px, 50%); gap: var(--s1); }
-  .driver-layout .map-controls { grid-template-rows: max(104px, 36%) minmax(0, 1fr) max(88px, 24%); gap: var(--s1); }
-}
 @media (max-height: 500px) and (min-width: 768px) {
-  .driver-home .container { padding-block: var(--s1); }
   .driver-layout .map-controls { grid-template-rows: max(104px, 36%) minmax(0, 1fr) max(88px, 24%); gap: var(--s1); }
 }
 @media (max-height: 700px), (max-width: 767px) {
@@ -757,17 +747,93 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
 @media (max-width: 550px) {
   .vehicle-card { grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s15); }
   .vehicle-card-actions { grid-column: 1 / -1; justify-self: end; flex-wrap: wrap; justify-content: flex-end; }
-  .driver-home .topbar .in { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s1); padding-block: var(--s1); }
-  .driver-home .topbar-title { padding-top: 6px; }
-  .driver-home .topbar nav { flex-wrap: wrap; justify-content: flex-end; }
-  .driver-home .topbar .who { flex-basis: 100%; justify-content: flex-end; margin-inline-end: 0; }
-  .driver-home .topbar nav > .btn { padding-inline: var(--s15); }
 }
 @media (max-width: 400px) {
   :is(.dispatch-header, .driver-vehicle-summary) .feature-icon { display: none; }
   .dispatch-header, .driver-vehicle-summary { grid-template-columns: minmax(0, 1fr) auto; }
-  .booking-point-actions .icon { display: none; }
   .dialog-actions { grid-auto-flow: row; }
+}
+@media (max-width: 767px) {
+  :root { --mobile-tabs-height: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  html { scroll-padding: calc(64px + env(safe-area-inset-top, 0px)) 0 var(--mobile-tabs-height); }
+  .topbar { padding-top: env(safe-area-inset-top, 0px); }
+  .topbar .in, .container {
+    padding-left: max(var(--s2), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--s2), env(safe-area-inset-right, 0px));
+  }
+  .signed-in .container { padding-bottom: calc(var(--mobile-tabs-height) + var(--s2)); }
+  .signed-in .toast { bottom: calc(var(--mobile-tabs-height) + var(--s1)); }
+  .topbar .in { min-height: 56px; }
+  .topbar .topbar-heading { gap: var(--s1); }
+  .topbar .topbar-title { font-size: var(--fs-headline); padding: 0; }
+  .topbar nav > :is(.history-link, .vehicle-link), .topbar .who .icon { display: none; }
+  .topbar .who { margin: 0; }
+  .topbar .who > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .driver-status-badge { min-width: 0; margin: 0; padding-inline: var(--s1); }
+  .topbar :is(.logout-link, .back-link) { min-height: var(--control-h); }
+  .topbar .logout-link { padding-inline: var(--s15); }
+  .topbar .back-link { width: var(--control-h); }
+
+  .mobile-tabs {
+    position: fixed; inset: auto 0 0; z-index: 1100; display: flex; justify-content: center;
+    padding: var(--s05) max(var(--s1), env(safe-area-inset-right, 0px))
+      env(safe-area-inset-bottom, 0px) max(var(--s1), env(safe-area-inset-left, 0px));
+    min-height: var(--mobile-tabs-height); border-top: 1px solid var(--separator); background: var(--material);
+    -webkit-backdrop-filter: var(--material-blur); backdrop-filter: var(--material-blur);
+  }
+  .mobile-tabs a {
+    display: grid; flex: 1 1 0; max-width: 168px; min-width: 0; min-height: 48px;
+    place-content: center; justify-items: center; gap: 2px; border-radius: var(--r-md);
+    color: var(--text-2); font-size: var(--fs-caption); font-weight: 600; text-align: center;
+  }
+  .mobile-tabs a:is(:hover, :focus-visible) { text-decoration: none; }
+  .mobile-tabs a[aria-current] { color: var(--blue-ink); }
+  .mobile-tabs .icon { width: 23px; height: 23px; }
+
+  .passenger-page, .driver-home { display: block; min-height: 100dvh; height: auto; overflow: visible; }
+  .passenger-page .container, .driver-home .container { height: auto; padding-top: var(--s15); }
+  .layout:is(.passenger-layout, .driver-layout) { grid-template: auto / minmax(0, 1fr); gap: var(--s15); }
+  .passenger-layout .map-wrap, .driver-map .map-wrap { height: clamp(190px, 31svh, 300px); }
+  .passenger-layout #map { position: relative; }
+  .map-wrap:has(#map-point-hint:not([hidden])) > .map-notice:not(#map-point-hint) { visibility: hidden; }
+  #map-point-hint { pointer-events: none; }
+  .passenger-layout .legend {
+    right: auto; max-width: calc(100% - 2 * var(--s1)); bottom: var(--s3);
+    gap: var(--s05) var(--s1); padding: 6px var(--s1); font-size: var(--fs-caption); pointer-events: none;
+  }
+  .legend i { flex: none; width: 8px; height: 8px; }
+  .passenger-layout .map-controls > .passenger-card { min-height: 0; gap: var(--s15); }
+  .mobile-booking-title { display: block; margin: 0; font-size: var(--fs-title); font-weight: 700; }
+  .booking-card .booking-point { padding-inline: var(--s15); }
+  .booking-card .booking-point legend { display: flex; align-items: center; gap: var(--s1); }
+  .booking-card .booking-point legend::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green-ink); }
+  .booking-card .booking-point:has(#dest-preset) legend::before { background: var(--red-ink); }
+  .booking-point-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+  .booking-point-actions button { gap: var(--s05); padding-inline: var(--s05); white-space: normal; }
+  .booking-card .booking-location-summary {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .booking-point-actions button, .payment-picker .role-picker .btn, .offer-map,
+  .record-row-action button, .vehicle-card-actions :is(.btn, button) { min-height: var(--control-h); }
+  .vehicle-card-actions .vehicle-icon-action { width: var(--control-h); }
+  input:not([type=checkbox], [type=radio]), select, textarea { font-size: var(--fs-body); }
+
+  .driver-map { grid-template-rows: auto auto; }
+  .driver-layout .map-controls { grid-template-rows: none; gap: var(--s15); }
+  .driver-layout .map-controls > .driver-ride-card { overflow: visible; }
+  .driver-layout :is(.driver-ride-card, .position-card) { padding: var(--s2); }
+  .driver-layout :is(.dispatch-header, .driver-vehicle-summary) { padding-block: var(--s15); gap: var(--s1); }
+  .driver-layout :is(.dispatch-header p, .driver-vehicle-line .muted) { white-space: normal; }
+  .driver-layout .dispatch-toggle { width: auto; }
+  .driver-layout .driver-vehicle-line { flex-wrap: wrap; }
+  .driver-position-details { margin-top: var(--s15); }
+
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s15); }
+  .stat-card { padding: var(--s15); }
+  .stat-value { font-size: var(--fs-title); overflow-wrap: anywhere; }
+  .stat-value-row { flex-wrap: wrap; gap: var(--s05); }
+  .stat-value-row .icon { width: 14px; height: 14px; }
+  .segmented [role=tab], .chip { min-height: var(--control-h); }
 }
 @media (prefers-reduced-motion: reduce) {
   .matching-radar-sweep { animation: none !important; }

@@ -2,6 +2,12 @@
 <svg class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
 {%- endmacro %}
 
+{% macro mobile_tab(endpoint, symbol, label, current, related=none) -%}
+<a href="{{ url_for(endpoint) }}"{% if current == endpoint %} aria-current="page"{% elif related and current == related %} aria-current="location"{% endif %}>
+  {{ icon(symbol) }}<span>{{ label }}</span>
+</a>
+{%- endmacro %}
+
 {% set vehicle_palette = {
   '白色': '#ffffff', '黑色': '#16181d', '銀色': '#b8bec7', '灰色': '#737c89',
   '紅色': '#d74848', '藍色': '#3474d6', '深藍色': '#233f74', '淺藍色': '#85bfeb',

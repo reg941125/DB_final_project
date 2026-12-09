@@ -2,6 +2,7 @@
   const P = window.PAGE;
   const $ = id => document.getElementById(id);
   const map = makeMap('map', P.loc || TAIPEI, 14);
+  const mobile = window.matchMedia('(max-width: 767px)');
   new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true })).observe(map.getContainer());
 
   const recenterButton = $('btn-recenter');
@@ -129,6 +130,7 @@
     const o = P.offers.find(x => x.id == el.dataset.id);
     const pts = [o.pickup, o.dest].concat(me ? [me] : []);
     map.fitBounds(L.latLngBounds(pts).pad(.3));
+    if (mobile.matches) map.getContainer().scrollIntoView({ block: 'start' });
   }));
 
   if (P.trip) {
