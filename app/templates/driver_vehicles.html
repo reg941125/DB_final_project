@@ -122,28 +122,28 @@
   </section>
 </div>
 
-<dialog class="card vehicle-edit-dialog" id="vehicle-edit-dialog" aria-labelledby="vehicle-edit-title"{% if editing %} data-open-on-load{% endif %}>
-  <h2 id="vehicle-edit-title">編輯車輛</h2>
+<dialog class="dialog dialog-lg" id="vehicle-edit-dialog" aria-labelledby="vehicle-edit-title"{% if editing %} data-open-on-load{% endif %}>
+  <h2 class="dialog-title" id="vehicle-edit-title">編輯車輛</h2>
   {% if editing %}
     {% for message in get_flashed_messages(category_filter=['error']) %}
       <p class="flash error" role="alert">{{ message }}</p>
     {% endfor %}
   {% endif %}
-  <form class="form-stack" method="post" action="{{ url_for('d_vehicle_edit', plate=editing.license_plate) if editing else url_for('driver_vehicles') }}">
+  <form class="form-stack dialog-body" method="post" action="{{ url_for('d_vehicle_edit', plate=editing.license_plate) if editing else url_for('driver_vehicles') }}">
     <label class="field">車牌號碼<input data-edit-plate value="{{ editing.license_plate if editing else '' }}" readonly></label>
     <label class="field">車輛廠牌<input name="brand" maxlength="50" value="{{ editing.brand if editing else '' }}" required></label>
     <label class="field">車輛型號<input name="model" maxlength="50" value="{{ editing.model if editing else '' }}" required></label>
     {{ color_picker('edit-vehicle-color', editing.color if editing else '') }}
-    <div class="vehicle-dialog-actions">
+    <div class="dialog-actions">
       <button type="button" data-close-edit>取消</button>
       <button class="primary" type="submit">儲存</button>
     </div>
   </form>
 </dialog>
-<dialog class="card vehicle-delete-dialog" id="vehicle-delete-dialog" aria-labelledby="vehicle-delete-title" aria-describedby="vehicle-delete-description">
-  <h2 id="vehicle-delete-title">刪除車輛？</h2>
-  <p class="muted" id="vehicle-delete-description">車輛 <strong id="vehicle-delete-plate"></strong> 將從備用車輛清單移除。</p>
-  <div class="vehicle-dialog-actions">
+<dialog class="dialog" id="vehicle-delete-dialog" aria-labelledby="vehicle-delete-title" aria-describedby="vehicle-delete-description">
+  <h2 class="dialog-title" id="vehicle-delete-title">刪除車輛？</h2>
+  <p class="dialog-message" id="vehicle-delete-description">車輛 <strong id="vehicle-delete-plate"></strong> 將從備用車輛清單移除。</p>
+  <div class="dialog-actions">
     <form method="dialog"><button type="submit" autofocus>取消</button></form>
     <form method="post" id="vehicle-delete-form"><button class="danger" type="submit">確認刪除</button></form>
   </div>

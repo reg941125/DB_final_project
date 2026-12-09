@@ -115,15 +115,14 @@
       </div>
     </div>
     {% if can_cancel %}
-    <dialog class="card cancel-dialog" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
-      <button class="dialog-close" type="submit" form="continue-ride" aria-label="關閉">{{ icon('close') }}</button>
-      <h2 id="cancel-ride-title">取消這次叫車？</h2>
-      <p class="muted" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。</p>
-      <div class="cancel-dialog-actions">
+    <dialog class="dialog" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
+      <h2 class="dialog-title" id="cancel-ride-title">取消這次叫車？</h2>
+      <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。</p>
+      <div class="dialog-actions">
+        <form method="dialog"><button type="submit" autofocus>繼續叫車</button></form>
         <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">
-          <button class="danger block" type="submit">確認取消</button>
+          <button class="danger" type="submit">確認取消</button>
         </form>
-        <form method="dialog" id="continue-ride"><button class="primary block" type="submit" autofocus>繼續叫車</button></form>
       </div>
     </dialog>
     {% endif %}
