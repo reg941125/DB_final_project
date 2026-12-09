@@ -148,3 +148,79 @@ window.addEventListener('pageshow', () => {
   document.querySelectorAll('form[aria-busy]').forEach(form => form.removeAttribute('aria-busy'));
   document.querySelectorAll('.is-loading').forEach(button => button.classList.remove('is-loading'));
 });
+
+// Segmented tabs: switch panels in place and keep the choice in the URL (?view=).
+document.querySelectorAll('.segmented[role=tablist]').forEach(tablist => {
+  const tabs = [...tablist.querySelectorAll('[role=tab]')];
+  function select(tab, focus = false) {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    document.querySelectorAll('[data-tab-only]').forEach(el => { el.hidden = el.dataset.tabOnly !== tab.dataset.view; });
+    const url = new URL(window.location.href);
+    if (tab === tabs[0]) url.searchParams.delete('view'); else url.searchParams.set('view', tab.dataset.view);
+    window.history.replaceState(window.history.state, '', url);
+    if (focus) tab.focus();
+  }
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', event => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      select(tabs[(i + step + tabs.length) % tabs.length], true);
+    });
+  });
+  tablist.selectTab = view => select(tabs.find(t => t.dataset.view === view) || tabs[0]);
+});
+
+// Filter chips: show only the rows whose data-category matches (or data-todo for "todo").
+document.querySelectorAll('.chip-group[data-filter-target]').forEach(group => {
+  const target = document.querySelector(group.dataset.filterTarget);
+  if (!target) return;
+  const empty = target.parentElement.querySelector('[data-filter-empty]');
+  const chips = [...group.querySelectorAll('[data-filter]')];
+  function apply(key) {
+    chips.forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.filter === key)));
+    target.querySelectorAll('[data-category]').forEach(row => {
+      row.hidden = !(key === 'all' || (key === 'todo' ? row.hasAttribute('data-todo') : row.dataset.category === key));
+    });
+    target.querySelectorAll('.record-group').forEach(section => {
+      section.hidden = !section.querySelector('[data-category]:not([hidden])');
+    });
+    if (empty) empty.hidden = Boolean(target.querySelector('.record-group:not([hidden])'));
+  }
+  chips.forEach(chip => chip.addEventListener('click', () => apply(chip.dataset.filter)));
+  group.applyFilter = apply;
+});
+
+document.querySelectorAll('[data-filter-trigger]').forEach(button => {
+  button.addEventListener('click', () => {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    document.querySelector('.segmented[role=tablist]')?.selectTab(panel.id.replace('panel-', ''));
+    const group = document.querySelector(`.chip-group[data-tab-only="${panel.id.replace('panel-', '')}"]`);
+    group?.applyFilter(button.dataset.filterTrigger);
+    group?.querySelector(`[data-filter="${button.dataset.filterTrigger}"]`)?.focus();
+  });
+});
+
+// Rating dialog shared by every "評價乘客" button.
+const rateDialog = document.getElementById('rate-dialog');
+if (rateDialog) {
+  const rateForm = rateDialog.querySelector('form');
+  document.querySelectorAll('[data-rate-url]').forEach(button => {
+    button.addEventListener('click', () => {
+      rateForm.reset();
+      rateForm.action = button.dataset.rateUrl;
+      rateDialog.querySelector('[data-rate-name]').textContent = button.dataset.rateName;
+      rateDialog.querySelector('[data-rate-trip]').textContent = button.dataset.rateTrip;
+      rateDialog.showModal();
+    });
+  });
+}
+document.querySelectorAll('[data-close-dialog]').forEach(button => {
+  button.addEventListener('click', () => button.closest('dialog').close());
+});

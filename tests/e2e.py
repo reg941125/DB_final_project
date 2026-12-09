@@ -116,8 +116,8 @@ check("cancel after completion refused", "無法取消" in post(alice, f"/passen
 detail_url = f"/passenger/history/{rid['request_id']}"
 history = alice.get("/passenger/history").get_data(as_text=True)
 check("passenger list links to a detail page and displays time without seconds",
-      f'href="{detail_url}"' in history and '>付款方式</th>' in history
-      and re.search(r'<time datetime="[^"]+">\d{2}/\d{2} \d{2}:\d{2}</time>', history) is not None)
+      f'href="{detail_url}"' in history and 'id="panel-payments"' in history
+      and re.search(r'<time datetime="[^"]+">\d{2}:\d{2}</time>', history) is not None)
 check("another passenger cannot view trip details", bob.get(detail_url).status_code == 404)
 payment_result = post(alice, f"/passenger/pay/{trip['trip_id']}", type="card")
 check("payment returns to the ride details",

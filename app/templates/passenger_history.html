@@ -1,44 +1,96 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, ride_record_status, payment_record_status, rating_score %}
+{% from "_ui.html" import icon, ride_record_status, segmented, filter_chips %}
+{% set payment_labels = {'succeeded': '付款成功', 'failed': '付款失敗', 'pending': '付款處理中', 'refunded': '已退款'} %}
+{% block page_class %}history-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
     <a class="btn back-link" href="{{ url_for('passenger') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
     <h1 class="topbar-title">行程與付款紀錄</h1>
   </div>
 {% endblock %}
+{% macro ride_note(h) -%}
+  {%- if h.driver_name %}司機 {{ h.driver_name }} · {{ h.license_plate }}
+  {%- elif h.status == 'unavailable' %}附近無可接單司機
+  {%- elif h.status == 'expired' %}叫車已逾時
+  {%- elif h.status == 'cancelled' %}媒合前取消
+  {%- else %}正在媒合司機{% endif -%}
+{%- endmacro %}
 {% block body %}
-<section class="card history-card passenger-history" aria-label="行程與付款紀錄">
-  <div class="record-list">
-    <table>
-      <thead><tr>
-        <th scope="col">叫車時間</th><th scope="col">上車地點</th><th scope="col">目的地</th>
-        <th scope="col">狀態</th><th scope="col">司機</th><th scope="col">車資</th>
-        <th scope="col">付款方式</th><th scope="col">付款狀態</th><th scope="col">給予評價</th><th scope="col">收到評價</th>
-      </tr></thead>
-      <tbody>
-      {% for h in history %}
-        <tr class="history-row">
-          <td data-label="叫車時間">
-            <a class="history-row-link" href="{{ url_for('passenger_history_detail', rid=h.request_id) }}"
-               aria-label="查看 {{ h.request_time.strftime('%m/%d %H:%M') }} 從{{ h.pickup_label }}到{{ h.destination_label }}的行程詳情">
-              <time datetime="{{ h.request_time.isoformat() }}">{{ h.request_time.strftime('%m/%d %H:%M') }}</time>
-            </a>
-          </td>
-          <td data-label="上車地點">{{ h.pickup_label }}</td>
-          <td data-label="目的地">{{ h.destination_label }}</td>
-          <td data-label="狀態">{{ ride_record_status(h.trip_status or h.status) }}</td>
-          <td data-label="司機">{{ h.driver_name or '—' }}</td>
-          <td data-label="車資">${{ '%.0f'|format(h.fare if h.fare is not none else h.estimated_fare) }}</td>
-          <td data-label="付款方式">{{ h.payment_type|zh if h.payment_type else '—' }}</td>
-          <td data-label="付款狀態">{{ payment_record_status(h) }}</td>
-          <td data-label="給予評價">{{ rating_score(h.given_score, '尚未評價' if h.trip_status == 'completed' else '—') }}</td>
-          <td data-label="收到評價">{{ rating_score(h.received_score, '尚未評價' if h.trip_status == 'completed' else '—') }}</td>
-        </tr>
-      {% else %}
-        <tr class="record-empty"><td colspan="10" class="muted">尚無紀錄</td></tr>
+<div class="record-toolbar">
+  {{ segmented([('trips', '行程紀錄'), ('payments', '付款紀錄')], view, '切換紀錄') }}
+  {{ filter_chips([('all', '全部', counts.all), ('todo', '待評價', counts.todo), ('completed', '已完成', counts.completed),
+                   ('cancelled', '已取消', counts.cancelled), ('failed', '媒合失敗', counts.failed)],
+                  '#trip-groups', '篩選行程狀態', 'trips', view == 'trips') }}
+</div>
+
+<section class="record-panel" role="tabpanel" id="panel-trips" aria-labelledby="tab-trips"{% if view != 'trips' %} hidden{% endif %}>
+  {% if groups %}
+    <div class="record-groups" id="trip-groups">
+      {% for g in groups %}
+        <section class="record-group" aria-label="{{ g.title }}">
+          <h2 class="record-group-title">{{ g.title }}</h2>
+          <ul class="record-rows">
+            {% for h in g.records %}
+              {% set status = h.trip_status or h.status %}
+              <li data-category="{{ h.category }}"{% if h.needs_rating %} data-todo{% endif %}>
+                <a class="record-row" href="{{ url_for('passenger_history_detail', rid=h.request_id) }}">
+                  <span class="record-icon {{ h.category }}">{{ icon('car') }}</span>
+                  <span class="record-row-main">
+                    <span class="record-row-heading"><span class="record-row-title">{{ h.pickup_short }} → {{ h.destination_short }}</span>{{ ride_record_status(status) }}</span>
+                    <span class="record-row-sub"><time datetime="{{ h.request_time.isoformat() }}">{{ h.request_time.strftime('%H:%M') }}</time> 叫車 · {{ ride_note(h) }}</span>
+                  </span>
+                  <span class="record-row-end">
+                    <strong class="record-row-amount">NT${{ '{:,.0f}'.format(h.fare if h.fare is not none else h.estimated_fare) }}</strong>
+                    <span class="record-row-note">{% if h.payment_type %}{{ h.payment_type|zh }}{% elif status == 'completed' %}—{% else %}未收費{% endif %}</span>
+                  </span>
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
       {% endfor %}
-      </tbody>
-    </table>
+    </div>
+    <p class="record-empty-state" data-filter-empty hidden>沒有符合條件的行程</p>
+  {% else %}
+    <p class="record-empty-state">尚無行程紀錄</p>
+  {% endif %}
+</section>
+
+<section class="record-panel" role="tabpanel" id="panel-payments" aria-labelledby="tab-payments"{% if view != 'payments' %} hidden{% endif %}>
+  <div class="stat-grid">
+    <div class="card stat-card">
+      <span class="stat-label">已付款總額</span>
+      <strong class="stat-value">NT${{ '{:,.0f}'.format(paid_total) }}</strong>
+      <span class="stat-caption">{{ paid_count }} 筆付款成功</span>
+    </div>
+    <div class="card stat-card">
+      <span class="stat-label">付款紀錄</span>
+      <strong class="stat-value">{{ payments|length }} <small>筆</small></strong>
+      <span class="stat-caption">包含每一次付款嘗試</span>
+    </div>
   </div>
+  {% if payments %}
+    <ul class="record-rows">
+      {% for p in payments %}
+        <li>
+          <a class="record-row" href="{{ url_for('passenger_history_detail', rid=p.request_id) }}">
+            <span class="record-icon {{ p.payment_status }}">{{ icon('wallet') }}</span>
+            <span class="record-row-main">
+              <span class="record-row-heading"><span class="record-row-title">{{ p.pickup_short }} → {{ p.destination_short }}</span><span class="badge {{ p.payment_status }}">{{ payment_labels.get(p.payment_status, p.payment_status) }}</span></span>
+              <span class="record-row-sub">
+                {%- if p.payment_time %}<time datetime="{{ p.payment_time.isoformat() }}">{{ p.payment_time.strftime('%m/%d %H:%M') }}</time> · {% endif -%}
+                {{ p.payment_type|zh }}{% if p.attempts > 1 %} · 第 {{ p.attempt }} 次付款{% endif %}
+              </span>
+            </span>
+            <span class="record-row-end">
+              <strong class="record-row-amount{% if p.payment_status == 'failed' %} is-void{% endif %}">NT${{ '{:,.0f}'.format(p.amount) }}</strong>
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="record-empty-state">尚無付款紀錄</p>
+  {% endif %}
 </section>
 {% endblock %}

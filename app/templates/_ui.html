@@ -39,13 +39,49 @@
 </ol>
 {% endmacro %}
 
+{% macro star_input() %}
+<fieldset class="star-input">
+  <legend>評分</legend>
+  <div class="star-input-stars">
+    {% for i in range(1, 6) %}
+      <label><input type="radio" name="score" value="{{ i }}"{% if i == 5 %} checked{% endif %}>{{ icon('star') }}<span class="sr-only">{{ i }} 星</span></label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
 {% macro rating(action) %}
-<form class="row record-form" method="post" action="{{ action }}">
-  <select name="score" aria-label="評分">{% for i in (5,4,3,2,1) %}<option value="{{ i }}">{{ i }} 星</option>{% endfor %}</select>
-  <input name="comment" aria-label="評論" placeholder="留下評論" maxlength="500">
-  <button type="submit">送出</button>
+<form class="rating-form" method="post" action="{{ action }}">
+  {{ star_input() }}
+  <input name="comment" aria-label="文字評論（選填）" placeholder="留下評論（選填）" maxlength="500">
+  <button class="primary" type="submit">送出評價</button>
 </form>
 {% endmacro %}
+
+{#- tabs: [(key, label)]; panels must use id "panel-<key>" and aria-labelledby "tab-<key>" -#}
+{% macro segmented(tabs, current, label) %}
+<div class="segmented" role="tablist" aria-label="{{ label }}">
+  {% for key, text in tabs %}
+    <button type="button" role="tab" id="tab-{{ key }}" aria-controls="panel-{{ key }}" data-view="{{ key }}"
+            aria-selected="{{ 'true' if key == current else 'false' }}"{% if key != current %} tabindex="-1"{% endif %}>{{ text }}</button>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{#- filters: [(key, label, count)]; rows in target carry data-category and data-todo -#}
+{% macro filter_chips(filters, target, label, view, shown=true) %}
+<div class="chip-group" role="group" aria-label="{{ label }}" data-filter-target="{{ target }}" data-tab-only="{{ view }}"{% if not shown %} hidden{% endif %}>
+  {% for key, text, count in filters %}
+    <button type="button" class="chip" data-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ text }} <span class="chip-count">{{ count }}</span></button>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro stars(score) -%}
+<span class="record-star-icons" role="img" aria-label="{{ score }} 星">
+  {%- for i in range(1, 6) %}<span class="{{ 'is-filled' if i <= score }}">{{ icon('star') }}</span>{% endfor -%}
+</span>
+{%- endmacro %}
 
 {% macro ride_record_status(status) %}
 <span class="badge {{ status }}">{{ '媒合失敗' if status == 'unavailable' else status|zh }}</span>

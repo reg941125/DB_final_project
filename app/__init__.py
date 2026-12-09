@@ -1,5 +1,6 @@
 import functools
 import re
+from datetime import date
 from dotenv import load_dotenv
 import psycopg
 from pathlib import Path
@@ -20,6 +21,39 @@ PLACES = {
     "松山機場": (25.0697, 121.5522),
     "南港展覽館": (25.0553, 121.6176),
 }
+
+WEEKDAYS = "一二三四五六日"
+
+
+def day_heading(day):
+    text = f"{day.month} 月 {day.day} 日 星期{WEEKDAYS[day.weekday()]}"
+    return text if day.year == date.today().year else f"{day.year} 年 {text}"
+
+
+def group_by_day(records, time_key):
+    """Split records (already sorted newest first) into [{"title", "records"}] by calendar day."""
+    groups = []
+    for record in records:
+        day = record[time_key].date()
+        if not groups or groups[-1]["day"] != day:
+            groups.append({"day": day, "title": day_heading(day), "records": []})
+        groups[-1]["records"].append(record)
+    return groups
+
+
+def record_category(status):
+    """Bucket a request/trip status into the history page's filter categories."""
+    if status in ("completed", "cancelled"):
+        return status
+    if status in ("unavailable", "expired"):
+        return "failed"
+    return "active"
+
+
+def minutes_between(start, end):
+    if start is None or end is None:
+        return None
+    return max(0, int((end - start).total_seconds() // 60))
 
 
 def create_app(database_url=None):
@@ -149,7 +183,9 @@ def create_app(database_url=None):
             for point in ("pickup", "destination"):
                 lat = record[f"{point}_latitude"]
                 lng = record[f"{point}_longitude"]
-                record[f"{point}_label"] = names_by_point.get((float(lat), float(lng)), f"{lat:.6f}, {lng:.6f}")
+                name = names_by_point.get((float(lat), float(lng)))
+                record[f"{point}_label"] = name or f"{lat:.6f}, {lng:.6f}"
+                record[f"{point}_short"] = name or "地圖選點"
 
     # ---------- passenger ----------
     @app.route("/passenger")
@@ -213,8 +249,27 @@ def create_app(database_url=None):
     @app.get("/passenger/history")
     @login_required("passenger")
     def passenger_history():
-        history = passenger_records(dbm.get_db(), session["user_id"])
-        return render_template("passenger_history.html", history=history)
+        db, uid = dbm.get_db(), session["user_id"]
+        history = passenger_records(db, uid)
+        for h in history:
+            h["category"] = record_category(h["trip_status"] or h["status"])
+            h["needs_rating"] = h["category"] == "completed" and h["given_score"] is None
+        counts = {key: sum(h["category"] == key for h in history) for key in ("completed", "cancelled", "failed")}
+        counts.update(all=len(history), todo=sum(h["needs_rating"] for h in history))
+        payments = db.execute(
+            """SELECT p.*, t.request_id, r.pickup_latitude, r.pickup_longitude,
+                      r.destination_latitude, r.destination_longitude,
+                      ROW_NUMBER() OVER (PARTITION BY p.trip_id ORDER BY p.payment_id) AS attempt,
+                      COUNT(*) OVER (PARTITION BY p.trip_id) AS attempts
+               FROM payment p JOIN trip t USING(trip_id) JOIN ride_request r USING(request_id)
+               WHERE r.passenger_id=%s
+               ORDER BY p.payment_time DESC NULLS LAST, p.payment_id DESC""", (uid,)).fetchall()
+        add_ride_locations(payments)
+        paid = [p for p in payments if p["payment_status"] == "succeeded"]
+        return render_template("passenger_history.html", groups=group_by_day(history, "request_time"),
+                               counts=counts, payments=payments,
+                               paid_total=sum(p["amount"] for p in paid), paid_count=len(paid),
+                               view="payments" if request.args.get("view") == "payments" else "trips")
 
     @app.get("/passenger/history/<int:rid>")
     @login_required("passenger")
@@ -323,20 +378,33 @@ def create_app(database_url=None):
         db, uid = dbm.get_db(), session["user_id"]
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         history = db.execute(
-            """SELECT t.*, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-                      r.destination_longitude, u.name AS passenger_name,
-                      EXISTS(SELECT 1 FROM rating g WHERE g.trip_id=t.trip_id
-                             AND g.type='driver') AS rated
+            """SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
+                      r.destination_longitude, u.name AS passenger_name, given.score AS given_score
                FROM trip t JOIN ride_request r USING(request_id)
                JOIN app_user u ON u.user_id=r.passenger_id
-               WHERE t.driver_id=%s ORDER BY t.trip_id DESC""", (uid,)).fetchall()
+               LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
+               WHERE t.driver_id=%s ORDER BY r.request_time DESC, t.trip_id DESC""", (uid,)).fetchall()
         reviews = db.execute(
             """SELECT g.*, u.name AS passenger_name FROM rating g JOIN trip t USING(trip_id)
                JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
                WHERE t.driver_id=%s AND g.type='passenger' ORDER BY g.created_at DESC""",
             (uid,)).fetchall()
         add_ride_locations(history)
-        return render_template("driver_history.html", history=history, reviews=reviews, driver_status=me["status"])
+        for t in history:
+            t["category"] = record_category(t["status"])
+            t["needs_rating"] = t["category"] == "completed" and t["given_score"] is None
+            t["duration"] = minutes_between(t["start_time"], t["end_time"])
+        completed = [t for t in history if t["category"] == "completed"]
+        counts = {"all": len(history), "completed": len(completed),
+                  "cancelled": sum(t["category"] == "cancelled" for t in history),
+                  "todo": sum(t["needs_rating"] for t in history)}
+        scores = [g["score"] for g in reviews]
+        summary = {"average": sum(scores) / len(scores) if scores else None, "reviews": len(scores),
+                   "earnings": sum(t["fare"] or 0 for t in completed),
+                   "distribution": [(n, scores.count(n)) for n in range(5, 0, -1)]}
+        return render_template("driver_history.html", groups=group_by_day(history, "request_time"),
+                               counts=counts, reviews=reviews, summary=summary, driver_status=me["status"],
+                               view="reviews" if request.args.get("view") == "reviews" else "trips")
 
     @app.get("/driver/vehicles")
     @login_required("driver")
