@@ -84,6 +84,7 @@ CREATE TABLE trip (
         REFERENCES driver(user_id) ON DELETE RESTRICT ON UPDATE CASCADE,
     license_plate VARCHAR(15) NOT NULL
         REFERENCES vehicle(license_plate) ON DELETE RESTRICT ON UPDATE CASCADE,
+    arrived_at    TIMESTAMP(0),   -- driver reached the pickup point
     start_time    TIMESTAMP(0),
     end_time      TIMESTAMP(0),
     fare          DECIMAL(10,2) CHECK (fare >= 0),
