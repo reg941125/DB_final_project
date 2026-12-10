@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
 {% block dashboard_actions %}
-  <a class="btn history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
+  <a class="btn history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程紀錄</a>
 {% endblock %}
 {% macro fare_summary(amount=none, note=none, label=none) %}
 <div class="fare-summary">

@@ -178,6 +178,13 @@ def create_app(database_url=None):
         session.clear()
         return redirect(url_for("index"))
 
+    def history_summary(history, reviews):
+        """Numbers for the history pages' summary cards: completed fares and received ratings."""
+        scores = [g["score"] for g in reviews]
+        return {"average": sum(scores) / len(scores) if scores else None, "reviews": len(scores),
+                "earnings": sum(h["fare"] or 0 for h in history if h["category"] == "completed"),
+                "distribution": [(n, scores.count(n)) for n in range(5, 0, -1)]}
+
     def add_ride_locations(history):
         names_by_point = {coords: name for name, coords in PLACES.items()}
         for record in history:
@@ -255,18 +262,15 @@ def create_app(database_url=None):
             h["needs_rating"] = h["category"] == "completed" and h["given_score"] is None
         counts = {key: sum(h["category"] == key for h in history) for key in ("completed", "cancelled", "failed")}
         counts.update(all=len(history), todo=sum(h["needs_rating"] for h in history))
-        payments = db.execute(
-            """SELECT p.*, t.request_id, r.pickup_latitude, r.pickup_longitude,
-                      r.destination_latitude, r.destination_longitude
-               FROM payment p JOIN trip t USING(trip_id) JOIN ride_request r USING(request_id)
-               WHERE r.passenger_id=%s
-               ORDER BY p.payment_time DESC NULLS LAST, p.payment_id DESC""", (uid,)).fetchall()
-        add_ride_locations(payments)
-        total = lambda status: sum(p["amount"] for p in payments if p["payment_status"] == status)
+        # Ratings drivers gave this passenger (type 'driver' = written by the driver)
+        reviews = db.execute(
+            """SELECT g.*, u.name AS reviewer_name FROM rating g JOIN trip t USING(trip_id)
+               JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=t.driver_id
+               WHERE r.passenger_id=%s AND g.type='driver' ORDER BY g.created_at DESC""",
+            (uid,)).fetchall()
         return render_template("passenger_history.html", groups=group_by_day(history, "request_time"),
-                               counts=counts, payments=payments,
-                               paid_total=total("succeeded") - total("refunded"),
-                               view="payments" if request.args.get("view") == "payments" else "trips")
+                               counts=counts, reviews=reviews, summary=history_summary(history, reviews),
+                               view="reviews" if request.args.get("view") == "reviews" else "trips")
 
     @app.get("/passenger/history/<int:rid>")
     @login_required("passenger")
@@ -365,36 +369,66 @@ def create_app(database_url=None):
         return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me,
                                loc=loc, vehicle=vehicle, offers=offers, current=current, driver_status=me["status"])
 
+    def driver_records(db, uid, tid=None):
+        history = db.execute(
+            """SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
+                      r.destination_longitude, r.estimated_fare, r.payment_type, r.passenger_id,
+                      u.name AS passenger_name, v.brand, v.model, v.color,
+                      p.payment_status, p.payment_time,
+                      given.score AS given_score, given.comment AS given_comment,
+                      received.score AS received_score, received.comment AS received_comment
+               FROM trip t JOIN ride_request r USING(request_id)
+               JOIN app_user u ON u.user_id=r.passenger_id
+               LEFT JOIN vehicle v ON v.license_plate=t.license_plate
+               LEFT JOIN LATERAL (
+                   SELECT payment_status, payment_time FROM payment
+                   WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
+               ) p ON TRUE
+               LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
+               LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='passenger'
+               WHERE t.driver_id=%s AND t.trip_id=COALESCE(%s, t.trip_id)
+               ORDER BY r.request_time DESC, t.trip_id DESC""", (uid, tid)).fetchall()
+        add_ride_locations(history)
+        for t in history:
+            t["trip_status"] = t["status"]
+            t["category"] = record_category(t["status"])
+            t["needs_rating"] = t["category"] == "completed" and t["given_score"] is None
+            t["duration"] = minutes_between(t["start_time"], t["end_time"])
+        return history
+
+    @app.get("/driver/history/<int:tid>")
+    @login_required("driver")
+    def driver_history_detail(tid):
+        db, uid = dbm.get_db(), session["user_id"]
+        history = driver_records(db, uid, tid)
+        if not history:
+            abort(404)
+        record = history[0]
+        me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
+        average = db.execute(
+            """SELECT AVG(g.score) AS score FROM rating g JOIN trip t USING(trip_id)
+               JOIN ride_request r USING(request_id)
+               WHERE r.passenger_id=%s AND g.type='driver'""", (record["passenger_id"],)).fetchone()["score"]
+        payments = db.execute("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id", (tid,)).fetchall()
+        return render_template("driver_history_detail.html", record=record, payments=payments,
+                               passenger_average=average, driver_status=me["status"],
+                               duration_minutes=record["duration"])
+
     @app.get("/driver/history")
     @login_required("driver")
     def driver_history():
         db, uid = dbm.get_db(), session["user_id"]
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
-        history = db.execute(
-            """SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-                      r.destination_longitude, u.name AS passenger_name, given.score AS given_score
-               FROM trip t JOIN ride_request r USING(request_id)
-               JOIN app_user u ON u.user_id=r.passenger_id
-               LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
-               WHERE t.driver_id=%s ORDER BY r.request_time DESC, t.trip_id DESC""", (uid,)).fetchall()
+        history = driver_records(db, uid)
         reviews = db.execute(
-            """SELECT g.*, u.name AS passenger_name FROM rating g JOIN trip t USING(trip_id)
+            """SELECT g.*, u.name AS reviewer_name FROM rating g JOIN trip t USING(trip_id)
                JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
                WHERE t.driver_id=%s AND g.type='passenger' ORDER BY g.created_at DESC""",
             (uid,)).fetchall()
-        add_ride_locations(history)
-        for t in history:
-            t["category"] = record_category(t["status"])
-            t["needs_rating"] = t["category"] == "completed" and t["given_score"] is None
-            t["duration"] = minutes_between(t["start_time"], t["end_time"])
-        completed = [t for t in history if t["category"] == "completed"]
-        counts = {"all": len(history), "completed": len(completed),
+        counts = {"all": len(history), "completed": sum(t["category"] == "completed" for t in history),
                   "cancelled": sum(t["category"] == "cancelled" for t in history),
                   "todo": sum(t["needs_rating"] for t in history)}
-        scores = [g["score"] for g in reviews]
-        summary = {"average": sum(scores) / len(scores) if scores else None, "reviews": len(scores),
-                   "earnings": sum(t["fare"] or 0 for t in completed),
-                   "distribution": [(n, scores.count(n)) for n in range(5, 0, -1)]}
+        summary = history_summary(history, reviews)
         return render_template("driver_history.html", groups=group_by_day(history, "request_time"),
                                counts=counts, reviews=reviews, summary=summary, driver_status=me["status"],
                                view="reviews" if request.args.get("view") == "reviews" else "trips")
@@ -512,7 +546,7 @@ def create_app(database_url=None):
     def d_rate(tid):
         guarded(svc.rate, dbm.get_db(), session["user_id"], "driver", tid,
                 int(request.form.get("score", 0)), request.form.get("comment", ""))
-        return redirect(url_for("driver_history"))
+        return redirect(url_for("driver_history_detail", tid=tid))
 
     # ---------- JSON APIs (used by the map UI) ----------
     def json_login(role):

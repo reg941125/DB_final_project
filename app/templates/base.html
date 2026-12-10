@@ -44,10 +44,10 @@
     {% if session.role == 'driver' %}
       {{ mobile_tab('driver', 'car-front', '接單', request.endpoint) }}
       {{ mobile_tab('driver_vehicles', 'key', '車輛管理', request.endpoint) }}
-      {{ mobile_tab('driver_history', 'history', '行程紀錄', request.endpoint) }}
+      {{ mobile_tab('driver_history', 'history', '行程紀錄', request.endpoint, 'driver_history_detail') }}
     {% else %}
       {{ mobile_tab('passenger', 'route', '叫車', request.endpoint) }}
-      {{ mobile_tab('passenger_history', 'history', '行程與付款', request.endpoint, 'passenger_history_detail') }}
+      {{ mobile_tab('passenger_history', 'history', '行程紀錄', request.endpoint, 'passenger_history_detail') }}
     {% endif %}
   </nav>
   <dialog class="dialog dialog-sheet account-sheet" id="account-sheet" aria-labelledby="account-sheet-title">

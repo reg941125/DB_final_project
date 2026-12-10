@@ -191,7 +191,8 @@ document.querySelectorAll('.chip-group[data-filter-target]').forEach(group => {
     target.querySelectorAll('.record-group').forEach(section => {
       section.hidden = !section.querySelector('[data-category]:not([hidden])');
     });
-    if (empty) empty.hidden = Boolean(target.querySelector('.record-group:not([hidden])'));
+    const shown = target.querySelector('.record-group') ? '.record-group:not([hidden])' : '[data-category]:not([hidden])';
+    if (empty) empty.hidden = Boolean(target.querySelector(shown));
   }
   chips.forEach(chip => chip.addEventListener('click', () => apply(chip.dataset.filter)));
   group.applyFilter = apply;

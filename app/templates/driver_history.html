@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, segmented, filter_chips, stars, star_input %}
+{% from "_ui.html" import icon, segmented, filter_chips, ride_record_status, history_summary, score_filter_chips, review_list %}
 {% block page_class %}history-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
@@ -8,38 +8,12 @@
   </div>
 {% endblock %}
 {% block body %}
-<section class="stat-grid" aria-label="摘要">
-  <div class="card stat-card">
-    <span class="stat-label">個人平均評分</span>
-    {% if summary.average is not none %}
-      <span class="stat-value-row"><strong class="stat-value">{{ '%.1f'|format(summary.average) }}</strong>{{ stars(summary.average|round|int) }}</span>
-      <span class="stat-caption">共 {{ summary.reviews }} 則乘客評價</span>
-    {% else %}
-      <strong class="stat-value">—</strong>
-      <span class="stat-caption">尚無乘客評價</span>
-    {% endif %}
-  </div>
-  <div class="card stat-card">
-    <span class="stat-label">完成行程</span>
-    <strong class="stat-value">{{ counts.completed }} <small>趟</small></strong>
-    <span class="stat-caption">{{ '另有 %d 趟已取消'|format(counts.cancelled) if counts.cancelled else '沒有取消的行程' }}</span>
-  </div>
-  <div class="card stat-card">
-    <span class="stat-label">累計車資</span>
-    <strong class="stat-value">NT${{ '{:,.0f}'.format(summary.earnings) }}</strong>
-    <span class="stat-caption">已完成行程合計</span>
-  </div>
-  <button type="button" class="card stat-card stat-card-action" data-filter-trigger="todo" aria-controls="panel-trips"{% if not counts.todo %} disabled{% endif %}>
-    <span class="stat-label">待評價乘客</span>
-    <strong class="stat-value stat-value-accent">{{ counts.todo }}</strong>
-    <span class="stat-caption">{{ '查看待評價行程' if counts.todo else '都已評價完成' }}</span>
-  </button>
-</section>
-
 <div class="record-toolbar">
+  {{ history_summary(counts, summary, view) }}
   {{ segmented([('trips', '歷史行程'), ('reviews', '乘客評價')], view, '切換內容') }}
   {{ filter_chips([('all', '全部', counts.all), ('todo', '待評價', counts.todo), ('completed', '已完成', counts.completed),
                    ('cancelled', '已取消', counts.cancelled)], '#trip-groups', '篩選行程狀態', 'trips', view == 'trips') }}
+  {{ score_filter_chips(summary, view) }}
 </div>
 
 <section class="record-panel" role="tabpanel" id="panel-trips" aria-labelledby="tab-trips"{% if view != 'trips' %} hidden{% endif %}>
@@ -50,37 +24,24 @@
           <h2 class="record-group-title">{{ g.title }}</h2>
           <ul class="record-rows">
             {% for t in g.records %}
-              {% set route = t.pickup_short ~ ' → ' ~ t.destination_short %}
               <li data-category="{{ t.category }}"{% if t.needs_rating %} data-todo{% endif %}>
-                <div class="record-row driver-record-row">
-                  <span class="record-time">
-                    {% set shown_time = t.start_time or t.request_time %}
-                    <strong><time datetime="{{ shown_time.isoformat() }}">{{ shown_time.strftime('%H:%M') }}</time></strong>
-                    <span>
-                      {%- if t.status == 'completed' and t.end_time %}至 {{ t.end_time.strftime('%H:%M') }}{% if t.duration is not none %} · {{ t.duration }} 分{% endif %}
-                      {%- elif t.status == 'cancelled' %}叫車時間
-                      {%- else %}{{ t.status|zh }}{% endif -%}
-                    </span>
-                  </span>
+                <a class="record-row" href="{{ url_for('driver_history_detail', tid=t.trip_id) }}">
+                  <span class="record-status">{{ ride_record_status(t.status) }}</span>
                   <span class="record-row-main">
-                    <span class="record-row-heading"><span class="record-row-title">{{ route }}</span><span class="badge {{ t.status }}">{{ t.status|zh }}</span></span>
-                    <span class="record-row-sub">乘客 {{ t.passenger_name }} · 車輛 {{ t.license_plate }}</span>
+                    <time class="record-row-time" datetime="{{ t.request_time.isoformat() }}">{{ t.request_time.strftime('%H:%M') }}</time>
+                    <span class="record-row-title">{{ t.destination_short }}</span>
+                    <span class="record-row-sub">乘客 {{ t.passenger_name }}</span>
                   </span>
                   <span class="record-row-end">
                     <strong class="record-row-amount">{% if t.fare is not none and t.status != 'cancelled' %}NT${{ '{:,.0f}'.format(t.fare) }}{% else %}—{% endif %}</strong>
+                    <span class="record-row-note{{ ' is-todo' if t.needs_rating }}">
+                      {%- if t.needs_rating %}待評價
+                      {%- elif t.status == 'cancelled' %}未收費
+                      {%- elif t.status == 'completed' %}{{ t.payment_type|zh }}
+                      {%- else %}進行中{% endif -%}
+                    </span>
                   </span>
-                  <span class="record-row-action">
-                    {% if t.needs_rating %}
-                      <button type="button" class="tinted" aria-haspopup="dialog" aria-controls="rate-dialog"
-                              data-rate-url="{{ url_for('d_rate', tid=t.trip_id) }}" data-rate-name="{{ t.passenger_name }}"
-                              data-rate-trip="{{ g.title }} {{ shown_time.strftime('%H:%M') }} · {{ route }}">評價乘客</button>
-                    {% elif t.given_score %}
-                      <span class="record-rated">已評價 {{ stars(t.given_score) }}</span>
-                    {% elif t.status == 'cancelled' %}
-                      <span class="muted">不可評價</span>
-                    {% endif %}
-                  </span>
-                </div>
+                </a>
               </li>
             {% endfor %}
           </ul>
@@ -94,52 +55,7 @@
 </section>
 
 <section class="record-panel" role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews"{% if view != 'reviews' %} hidden{% endif %}>
-  <div class="review-layout">
-    <section class="card review-overview" aria-labelledby="review-overview-title">
-      <h2 id="review-overview-title">評分總覽</h2>
-      <div class="review-overview-body">
-        <div class="review-score">
-          <strong>{{ '%.1f'|format(summary.average) if summary.average is not none else '—' }}</strong>
-          <span class="muted">滿分 5 分</span>
-        </div>
-        <dl class="rating-bars">
-          {% for score, n in summary.distribution %}
-            <div>
-              <dt>{{ score }} 星</dt>
-              <dd><span class="rating-bar"><span style="width: {{ (n / summary.reviews * 100) if summary.reviews else 0 }}%"></span></span><span>{{ n }}</span></dd>
-            </div>
-          {% endfor %}
-        </dl>
-      </div>
-    </section>
-    <div class="review-list">
-      {% for g in reviews %}
-        <article class="card review-card">
-          <div class="review-card-header">
-            {{ stars(g.score) }}
-            <span class="muted">{{ g.passenger_name }} · <time datetime="{{ g.created_at.isoformat() }}">{{ g.created_at.strftime('%Y/%m/%d %H:%M') }}</time></span>
-          </div>
-          <p class="record-comment">{{ g.comment or '（無文字評論）' }}</p>
-        </article>
-      {% else %}
-        <p class="record-empty-state">尚無乘客評價</p>
-      {% endfor %}
-    </div>
-  </div>
+  {{ review_list(reviews, '尚無乘客評價') }}
 </section>
 
-<dialog class="dialog dialog-sheet" id="rate-dialog" aria-labelledby="rate-dialog-title" aria-describedby="rate-dialog-trip">
-  <h2 class="dialog-title" id="rate-dialog-title">評價乘客 <span data-rate-name></span></h2>
-  <p class="dialog-message" id="rate-dialog-trip" data-rate-trip></p>
-  <form class="form-stack dialog-body" method="post" id="rate-form">
-    {{ star_input() }}
-    <label class="field">文字評論（選填）
-      <textarea name="comment" rows="3" maxlength="500" placeholder="分享這趟行程的感受"></textarea>
-    </label>
-    <div class="dialog-actions">
-      <button type="button" data-close-dialog>取消</button>
-      <button class="primary" type="submit">送出評價</button>
-    </div>
-  </form>
-</dialog>
 {% endblock %}

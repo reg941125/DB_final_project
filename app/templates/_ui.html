@@ -110,3 +110,91 @@
     <span class="muted">{{ empty }}</span>
   {% endif %}
 {% endmacro %}
+
+{#- Record detail pages (passenger and driver) -#}
+{% macro show_time(value) %}
+  {%- if value %}<time datetime="{{ value.isoformat() }}">{{ value.strftime('%Y/%m/%d %H:%M') }}</time>{% else %}—{% endif -%}
+{% endmacro %}
+{% macro route_stop(label, place, time, destination=false) %}
+  <li class="record-route-stop">
+    <span class="record-route-marker" aria-hidden="true">{% if destination %}{{ icon('pin') }}{% endif %}</span>
+    <div>
+      <span class="muted">{{ label }}{% if time %} · <time datetime="{{ time.isoformat() }}">{{ time.strftime('%H:%M') }}</time>{% endif %}</span>
+      <strong>{{ place }}</strong>
+    </div>
+  </li>
+{% endmacro %}
+{% macro review_entry(title, score, comment) %}
+  <h3>{{ title }}</h3>
+  {% if score is not none %}
+    <p class="record-stars">
+      <span class="record-star-icons" aria-hidden="true">
+        {% for i in range(1, 6) %}<span class="{{ 'is-filled' if i <= score }}">{{ icon('star') }}</span>{% endfor %}
+      </span>
+      <strong>{{ '%.1f'|format(score) }}</strong>
+    </p>
+    {% if comment %}<p class="record-comment">{{ comment }}</p>{% endif %}
+  {% else %}
+    <p class="muted">尚未評價</p>
+  {% endif %}
+{% endmacro %}
+
+{#- History pages: tab summary (trip stats / rating overview), stacked so both tabs keep one height -#}
+{% macro history_summary(counts, summary, view) %}
+<div class="record-tab-summary">
+  <div class="stat-grid" data-tab-only="trips"{% if view != 'trips' %} hidden{% endif %}>
+    <div class="card stat-card">
+      <span class="stat-label">完成行程</span>
+      <strong class="stat-value">{{ counts.completed }} <small>趟</small></strong>
+      <span class="stat-caption">{{ '另有 %d 趟已取消'|format(counts.cancelled) if counts.cancelled else '沒有取消的行程' }}</span>
+    </div>
+    <div class="card stat-card">
+      <span class="stat-label">累計車資</span>
+      <strong class="stat-value"><small>NT$</small>{{ '{:,.0f}'.format(summary.earnings) }}</strong>
+      <span class="stat-caption">已完成行程合計</span>
+    </div>
+  </div>
+  <section class="card review-overview" data-tab-only="reviews"{% if view != 'reviews' %} hidden{% endif %} aria-label="評分總覽">
+    <div class="review-overview-body">
+      <div class="review-score">
+        <strong>{{ '%.1f'|format(summary.average) if summary.average is not none else '—' }}</strong>
+        <span class="muted">滿分 5 分</span>
+      </div>
+      <dl class="rating-bars">
+        {% for score, n in summary.distribution %}
+          <div>
+            <dt>{{ score }} 星</dt>
+            <dd><span class="rating-bar"><span style="width: {{ (n / summary.reviews * 100) if summary.reviews else 0 }}%"></span></span><span>{{ n }}</span></dd>
+          </div>
+        {% endfor %}
+      </dl>
+    </div>
+  </section>
+</div>
+{% endmacro %}
+
+{% macro score_filter_chips(summary, view) %}
+{% set score_filters = [('all', '全部', summary.reviews)] %}
+{% for score, n in summary.distribution %}{% set _ = score_filters.append((score|string, score ~ ' 星', n)) %}{% endfor %}
+{{ filter_chips(score_filters, '#review-list', '篩選評分', 'reviews', view == 'reviews') }}
+{% endmacro %}
+
+{#- reviews: rows with score, comment, created_at, reviewer_name -#}
+{% macro review_list(reviews, empty_text) %}
+<div class="review-layout">
+  <div class="review-list" id="review-list">
+    {% for g in reviews %}
+      <article class="card review-card" data-category="{{ g.score }}">
+        <div class="review-card-header">
+          {{ stars(g.score) }}
+          <span class="muted">{{ g.reviewer_name }} · <time datetime="{{ g.created_at.isoformat() }}">{{ g.created_at.strftime('%Y/%m/%d %H:%M') }}</time></span>
+        </div>
+        <p class="record-comment">{{ g.comment or '（無文字評論）' }}</p>
+      </article>
+    {% else %}
+      <p class="record-empty-state">{{ empty_text }}</p>
+    {% endfor %}
+  </div>
+  {% if reviews %}<p class="record-empty-state" data-filter-empty hidden>沒有此評分的評價</p>{% endif %}
+</div>
+{% endmacro %}

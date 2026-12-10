@@ -1,19 +1,20 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, ride_record_status, segmented, filter_chips %}
-{% set payment_labels = {'succeeded': '付款成功', 'failed': '付款失敗', 'pending': '付款處理中', 'refunded': '已退款'} %}
+{% from "_ui.html" import icon, ride_record_status, segmented, filter_chips, history_summary, score_filter_chips, review_list %}
 {% block page_class %}history-page passenger-history-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
     <a class="btn back-link" href="{{ url_for('passenger') }}" aria-label="回首頁">{{ icon('arrow') }}</a>
-    <h1 class="topbar-title">行程與付款<span class="desktop-only">紀錄</span></h1>
+    <h1 class="topbar-title">行程紀錄</h1>
   </div>
 {% endblock %}
 {% block body %}
 <div class="record-toolbar">
-  {{ segmented([('trips', '行程紀錄'), ('payments', '付款紀錄')], view, '切換紀錄') }}
+  {{ history_summary(counts, summary, view) }}
+  {{ segmented([('trips', '行程紀錄'), ('reviews', '司機評價')], view, '切換紀錄') }}
   {{ filter_chips([('all', '全部', counts.all), ('todo', '待評價', counts.todo), ('completed', '已完成', counts.completed),
                    ('cancelled', '已取消', counts.cancelled), ('failed', '媒合失敗', counts.failed)],
                   '#trip-groups', '篩選行程狀態', 'trips', view == 'trips') }}
+  {{ score_filter_chips(summary, view) }}
 </div>
 
 <section class="record-panel" role="tabpanel" id="panel-trips" aria-labelledby="tab-trips"{% if view != 'trips' %} hidden{% endif %}>
@@ -54,38 +55,7 @@
   {% endif %}
 </section>
 
-<section class="record-panel" role="tabpanel" id="panel-payments" aria-labelledby="tab-payments"{% if view != 'payments' %} hidden{% endif %}>
-  <div class="stat-grid">
-    <div class="card stat-card">
-      <span class="stat-label">實付總額</span>
-      <strong class="stat-value">NT${{ '{:,.0f}'.format(paid_total) }}</strong>
-    </div>
-    <div class="card stat-card">
-      <span class="stat-label">付款紀錄</span>
-      <strong class="stat-value">{{ payments|length }} <small>筆</small></strong>
-    </div>
-  </div>
-  <div role="region" aria-label="付款明細">
-    {% if payments %}
-      <ul class="record-rows">
-        {% for p in payments %}
-          <li>
-            <a class="record-row" href="{{ url_for('passenger_history_detail', rid=p.request_id) }}">
-              <span class="record-status"><span class="badge {{ p.payment_status }}">{{ payment_labels.get(p.payment_status, p.payment_status) }}</span></span>
-              <span class="record-row-main">
-                {% if p.payment_time %}<time class="record-row-time" datetime="{{ p.payment_time.isoformat() }}">{{ p.payment_time.strftime('%m/%d %H:%M') }}</time>{% endif %}
-                <span class="record-row-title">{{ p.destination_short }}</span>
-              </span>
-              <span class="record-row-end">
-                <strong class="record-row-amount{% if p.payment_status == 'failed' %} is-void{% endif %}">{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
-              </span>
-            </a>
-          </li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p class="record-empty-state">尚無付款紀錄</p>
-    {% endif %}
-  </div>
+<section class="record-panel" role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews"{% if view != 'reviews' %} hidden{% endif %}>
+  {{ review_list(reviews, '尚無司機評價') }}
 </section>
 {% endblock %}

@@ -675,18 +675,28 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
 .record-row-amount { font-size: var(--fs-headline); font-variant-numeric: tabular-nums; }
 .record-row-amount.is-void { color: var(--text-3); text-decoration: line-through; }
 .record-row-note { color: var(--text-2); font-size: var(--fs-caption); }
-.driver-record-row { grid-template-columns: 96px minmax(0, 1fr) auto 128px; }
-.record-time { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
-.record-time strong { font-size: var(--fs-headline); }
-.record-time span { color: var(--text-2); font-size: var(--fs-caption); white-space: nowrap; }
-.record-row-action { display: flex; justify-content: flex-end; }
-.record-row-action button { min-height: var(--control-h-sm); padding-inline: var(--s2); font-size: var(--fs-subhead); }
-.record-rated { display: grid; justify-items: end; gap: 2px; color: var(--text-2); font-size: var(--fs-caption); }
-.record-rated .icon { width: 14px; height: 14px; }
+.record-row-note.is-todo { color: var(--blue-ink); font-weight: 600; }
 .record-empty-state { margin: 0; padding: var(--s6) var(--s3); border-radius: var(--r-lg); background: var(--surface); color: var(--text-2); text-align: center; box-shadow: var(--shadow-sm); }
 .record-panel .record-rows + .record-empty-state, .record-groups + .record-empty-state { margin-top: 0; }
 .review-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2); }
 .review-overview { flex: 1 1 300px; }
+/* Tab summaries share one grid cell, so switching tabs keeps the same height */
+.record-tab-summary { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 0 100%; width: 100%; min-width: 0; }
+.review-layout > .record-empty-state { flex: 1 1 100%; }
+.record-tab-summary > :is(*, .stat-grid) { grid-area: 1 / 1; min-width: 0; margin: 0; }
+.record-tab-summary .stat-card { min-width: 0; }
+.record-tab-summary > [hidden] { display: grid !important; visibility: hidden; }
+.record-tab-summary .review-overview { display: flex; align-items: center; }
+.record-tab-summary .review-overview-body { flex: 1; }
+/* Trip stats: one card split in two, styled like the rating summary */
+.record-tab-summary .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
+.record-tab-summary .stat-card { align-content: center; justify-items: center; gap: 4px; background: none; box-shadow: none; text-align: center; }
+.record-tab-summary .stat-card + .stat-card { box-shadow: inset 1px 0 var(--separator); border-radius: 0; }
+.record-tab-summary .stat-value { font-size: 2.25rem; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.record-tab-summary .stat-value small { margin-inline: 0 2px; font-size: var(--fs-subhead); font-weight: 600; letter-spacing: 0; }
+.record-tab-summary .stat-value small:last-child { margin-inline: 0; }
+.record-tab-summary .stat-label { order: -1; color: var(--text); font-size: var(--fs-subhead); font-weight: 600; }
+.record-tab-summary .stat-caption { color: var(--text-2); font-size: var(--fs-caption); }
 .review-list { flex: 999 1 480px; display: grid; gap: var(--s15); min-width: 0; }
 .review-overview-body { display: flex; align-items: center; gap: var(--s3); }
 .review-score { display: grid; justify-items: center; }
@@ -744,6 +754,12 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
 .record-payment .kv { grid-template-columns: minmax(4em, max-content) minmax(0, 1fr); border-top: 1px solid var(--separator); padding-top: var(--s2); margin-top: var(--s2); gap: var(--s2); }
 .record-payment .kv dd { text-align: end; }
 .record-detail .kv:last-child { margin-bottom: 0; }
+.record-detail-stacked > * { grid-column: 1 / -1; }
+.record-vehicle { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--separator); }
+.record-vehicle > div { display: grid; justify-items: end; gap: 2px; text-align: end; }
+.record-vehicle strong { font-size: var(--fs-headline); letter-spacing: .02em; }
+.record-ratings .record-contact-entry { margin-bottom: var(--s2); border-bottom: 1px solid var(--separator); }
+.record-ratings-note { margin: 0; }
 .record-review-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 .record-review-columns > div + div { border-inline-start: 1px solid var(--separator); padding-inline-start: var(--s3); }
 .record-review-columns h3 { font-size: var(--fs-subhead); color: var(--text-2); margin-bottom: var(--s1); }
@@ -871,7 +887,7 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
   .flash { margin-bottom: var(--s15); }
 
   /* ---------- Controls ---------- */
-  .booking-point-actions button, .offer-map, .record-row-action button { min-height: var(--control-h); }
+  .booking-point-actions button, .offer-map { min-height: var(--control-h); }
 
   /* Segmented control: tabs and 2-option pickers share one look */
   .segmented, .role-picker.segmented-picker {
@@ -1157,9 +1173,22 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
   .vehicle-page .toast { bottom: calc(var(--mobile-tabs-height) + 50px + var(--s3)); }
 
   /* ---------- History lists ---------- */
+  /* App shell: summary, tabs and chips never move; only the list below them scrolls */
+  html:has(.history-page) { overflow: clip; }
+  .history-page .container {
+    position: fixed; inset: calc(var(--mobile-nav-height) + 1px + env(safe-area-inset-top, 0px)) 0 var(--mobile-tabs-height);
+    display: flex; flex-direction: column; max-width: none; padding: 0;
+  }
+  .history-page .container > :not(.record-toolbar, .record-panel) { flex: none; margin: var(--s1) var(--s2) 0; }
+  .history-page .record-toolbar { position: relative; top: auto; flex: none; margin: 0; }
+  .history-page .record-toolbar > * { flex: none; }
+  .history-page .record-panel {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+    padding: var(--s2) max(var(--s2), env(safe-area-inset-right, 0px)) var(--s3) max(var(--s2), env(safe-area-inset-left, 0px));
+  }
   .record-toolbar {
     position: sticky; top: calc(var(--mobile-nav-height) + 1px + env(safe-area-inset-top, 0px)); z-index: 5;
-    flex-direction: column; align-items: stretch; gap: var(--s15);
+    flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s15);
     margin: calc(-1 * var(--s2)) calc(-1 * var(--s2)) var(--s2); padding: var(--s2) var(--s2) var(--s15);
     background: rgb(245 245 247 / 88%); -webkit-backdrop-filter: var(--material-blur); backdrop-filter: var(--material-blur);
     box-shadow: 0 1px 0 var(--separator);
@@ -1183,12 +1212,14 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
   .record-row-heading { flex-direction: column; align-items: flex-start; gap: 2px; }
   .record-row-heading .record-row-title { max-width: 100%; }
   .record-row-amount { font-size: var(--fs-amount); }
-  .record-time span { display: none; }
-  .driver-record-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
-  .driver-record-row .record-row-action { grid-column: 2 / -1; justify-content: flex-start; }
-  .record-rated { justify-items: start; grid-auto-flow: column; align-items: center; gap: var(--s05); }
   .record-empty-state { padding: var(--s4) var(--s2); }
   .review-overview-body { gap: var(--s2); }
+  .record-tab-summary .review-overview { padding: var(--s15) var(--s2); }
+  .record-tab-summary .stat-grid { border-radius: var(--r-xl); }
+  .record-tab-summary .stat-value { font-size: 2rem; }
+  .record-tab-summary .review-score strong { font-size: 2.25rem; }
+  .record-tab-summary .review-score .muted { font-size: var(--fs-caption); }
+  .record-tab-summary .rating-bars { gap: 2px; font-size: 11px; }
 
   /* ---------- Record detail ---------- */
   .record-detail { grid-template-columns: 1fr; gap: var(--s15); }
@@ -1206,7 +1237,7 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
   .record-review-columns, .record-route { grid-template-columns: 1fr; }
   .record-review-columns > div + div { border-inline-start: 0; padding-inline-start: 0; border-top: 1px solid var(--separator); padding-top: var(--s2); }
   .record-duration { justify-items: start; padding-inline-start: calc(20px + var(--s2)); }
-  .record-route { margin-top: var(--s2); padding-top: var(--s2); }
+  .record-route, .record-vehicle { margin-top: var(--s2); padding-top: var(--s2); }
 }
 
 @media (max-width: 767px) and (max-height: 740px) {

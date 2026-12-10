@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, rating, star_input, ride_record_status, payment_record_status, rating_score, vehicle_swatch, show_time, route_stop, review_entry %}
+{% block page_class %}record-detail-page{% endblock %}
+{% block dashboard_title %}
+  <div class="topbar-heading">
+    <a class="btn back-link" href="{{ url_for('driver_history') }}" aria-label="返回行程紀錄">{{ icon('arrow') }}</a>
+    <h1 class="topbar-title">行程詳情</h1>
+  </div>
+{% endblock %}
+{% block body %}
+{% set status = record.status %}
+{% set fare = record.fare if record.fare is not none else record.estimated_fare %}
+{% set fare_label = '本次車資' if status == 'completed' else '預估車資' %}
+<div class="record-detail record-detail-stacked">
+  <section class="card record-summary" aria-label="行程資訊">
+    <div class="record-summary-header">
+      <div>
+        <p class="muted">叫車時間 {{ show_time(record.request_time) }}</p>
+        <h2>{{ record.destination_label }}</h2>
+        {{ ride_record_status(status) }}
+      </div>
+      <div class="record-summary-fare">
+        <span class="muted">{{ fare_label }}</span>
+        <strong class="record-amount">NT${{ '{:,.0f}'.format(fare) }}</strong>
+        {{ payment_record_status(record) }}
+      </div>
+    </div>
+    <div class="record-route">
+      <ol aria-label="上下車地點">
+        {{ route_stop('上車地點', record.pickup_label, record.start_time) }}
+        {{ route_stop('目的地', record.destination_label, record.end_time, destination=true) }}
+      </ol>
+      {% if duration_minutes is not none %}
+        <div class="record-duration"><span class="muted">行程時間</span>
+          <strong>{{ ('%d 分鐘'|format(duration_minutes)) if duration_minutes else '未滿 1 分鐘' }}</strong>
+        </div>
+      {% endif %}
+    </div>
+    <div class="record-vehicle">
+      <span class="muted">本次用車</span>
+      <div>
+        <strong>{{ record.license_plate }}</strong>
+        <span class="muted">{{ record.brand }} {{ record.model }}{% if record.color %} · {{ record.color }}{% endif %}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card record-payment">
+    <h2>{{ icon('wallet') }} 收款資訊</h2>
+    <p class="record-amount">NT${{ '{:,.0f}'.format(fare) }}</p>
+    <dl class="kv">
+      <dt>付款方式</dt><dd>{{ record.payment_type|zh }}</dd>
+      <dt>付款狀態</dt><dd>{{ payment_record_status(record) }}</dd>
+    </dl>
+    {% if payments %}
+      <ol class="payment-timeline" aria-label="付款明細">
+        {% for p in payments %}
+          <li>
+            <span class="muted">{{ show_time(p.payment_time) }}</span>
+            <span>{{ {'succeeded': '扣款' if p.payment_type == 'card' else '收款', 'refunded': '退款', 'failed': '付款失敗', 'pending': '處理中'}.get(p.payment_status, p.payment_status) }}</span>
+            <strong>{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">{{ '現金將於行程完成時收取。' if record.payment_type == 'cash' else '尚無付款紀錄。' }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card record-ratings">
+    <h2>{{ icon('star') }} 乘客與評價</h2>
+    <div class="record-contact-entry">
+      <span class="record-detail-icon">{{ icon('user') }}</span>
+      <div>
+        <h3>{{ record.passenger_name }}</h3>
+        <div class="record-inline">{{ rating_score(passenger_average, '尚無評分') }}{% if passenger_average is not none %}<span class="muted">平均評分</span>{% endif %}</div>
+      </div>
+    </div>
+    {% if status == 'completed' %}
+      <div class="record-review-columns">
+        <div>
+          {{ review_entry('給予評價 · 我給乘客', record.given_score, record.given_comment) }}
+          {% if record.given_score is none %}
+            <div class="desktop-only">{{ rating(url_for('d_rate', tid=record.trip_id)) }}</div>
+            <button type="button" class="primary block mobile-only" aria-haspopup="dialog" aria-controls="rate-dialog"
+                    data-rate-url="{{ url_for('d_rate', tid=record.trip_id) }}" data-rate-name="{{ record.passenger_name }}"
+                    data-rate-trip="{{ record.pickup_label }} → {{ record.destination_label }}">評價乘客</button>
+          {% endif %}
+        </div>
+        <div>{{ review_entry('收到評價 · 乘客給我', record.received_score, record.received_comment) }}</div>
+      </div>
+    {% else %}
+      <p class="muted record-ratings-note">本次行程已取消，不需評價。</p>
+    {% endif %}
+  </section>
+</div>
+{% if status == 'completed' and record.given_score is none %}
+<dialog class="dialog dialog-sheet" id="rate-dialog" aria-labelledby="rate-dialog-title" aria-describedby="rate-dialog-trip">
+  <h2 class="dialog-title" id="rate-dialog-title">評價乘客 <span data-rate-name></span></h2>
+  <p class="dialog-message" id="rate-dialog-trip" data-rate-trip></p>
+  <form class="form-stack dialog-body" method="post">
+    {{ star_input() }}
+    <label class="field">文字評論（選填）
+      <textarea name="comment" rows="3" maxlength="500" placeholder="分享這趟行程的感受"></textarea>
+    </label>
+    <div class="dialog-actions">
+      <button type="button" data-close-dialog>取消</button>
+      <button class="primary" type="submit">送出評價</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
