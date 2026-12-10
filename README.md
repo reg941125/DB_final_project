@@ -53,6 +53,12 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 
 也可以直接在 pgAdmin 執行 `app/schema.sql` 建表。
 
+### 大量歷史行程展示
+
+在已建好資料表的本機 PostgreSQL 執行 `python seed_bulk.py`。腳本使用 `.env` 設定的資料庫，一次新增 100 位展示乘客、10 位展示司機及其車輛，以及 10,000 筆已完成的叫車紀錄。每筆都有對應的行程、現金付款和雙方評價。原有資料會保留，重跑遇到既有展示帳號會停止，避免重複匯入。
+
+啟動網站請用 `python run.py`，以乘客身分登入 `bulk-passenger-001@example.com`（密碼 `bulk-demo-1234`），再開啟「歷史行程」。展示乘客帳號編號為 `001` 到 `100`，每人有 100 筆行程。要保留資料時，請避免使用會重建資料表的 `--reset`。
+
 ## 與 proposal 的差異
 - `USER` 是 Postgres 保留字，資料表命名為 `app_user`。
 - H3 cell id 為衍生屬性，不存入資料庫，查詢時由經緯度計算（`app/services.py`）。
