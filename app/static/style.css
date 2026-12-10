@@ -528,6 +528,9 @@ dialog { pointer-events: auto; }
 .driver-ride-card { display: flex; flex-direction: column; }
 .driver-ride-card > * { flex: none; }
 .driver-ride-card h2 .icon { color: var(--blue); }
+.offer-countdown { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.offer-countdown .icon { width: 16px; height: 16px; }
+.offer-countdown.is-urgent { color: var(--red-ink); font-weight: 600; }
 .driver-notification-empty { display: grid; flex: 1 0 auto; align-content: center; justify-items: center; gap: var(--s1); padding-block: var(--s1); text-align: center; }
 .driver-notification-empty .feature-icon { background: var(--fill); color: var(--text-2); }
 .driver-trip-summary, .driver-passenger { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s1); }

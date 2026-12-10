@@ -56,6 +56,12 @@ def ensure_payment_choice(url):
                       DEFAULT 'card' CHECK (payment_type IN ('cash','card','mobile'))""")
 
 
+def ensure_trip_timeline(url):
+    """Upgrade existing databases: trips record when the driver reached the pickup point."""
+    with connect(url) as db:
+        db.execute("ALTER TABLE trip ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMP(0)")
+
+
 def ensure_vehicle_selection(url):
     """Upgrade existing databases without rebuilding tables or overwriting selections."""
     with connect(url) as db:

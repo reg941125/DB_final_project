@@ -172,6 +172,25 @@
   if (bounds.isValid()) fitPoints(bounds.extend(me || bounds.getCenter()));
   else if (me) centerOn(me, 14);
 
+  // ---------- offer countdown: an unanswered offer times out and moves to the next driver ----------
+  document.querySelectorAll('[data-seconds-left]').forEach(badge => {
+    const out = badge.querySelector('span');
+    const actions = badge.closest('.offer').querySelectorAll('.driver-offer-actions button');
+    let left = Number(badge.dataset.secondsLeft);
+    const tick = () => {
+      out.textContent = Math.max(left, 0);
+      badge.classList.toggle('is-urgent', left <= 10);
+      if (left <= 0) {
+        clearInterval(timer);
+        actions.forEach(button => { button.disabled = true; });
+        setTimeout(() => location.reload(), 800);
+      }
+      left -= 1;
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+  });
+
   if (P.gps_active) watchDriverPosition();
   poll('/api/driver/state', null, 3000);
 })();

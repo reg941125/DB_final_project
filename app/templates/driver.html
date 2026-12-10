@@ -123,7 +123,7 @@
         <article class="offer" data-id="{{ o.request_id }}">
           <div class="driver-trip-summary">
             <div><small>本次預估車資</small><strong class="driver-offer-fare">NT${{ '%.0f'|format(o.estimated_fare) }}</strong></div>
-            <time class="muted row" datetime="{{ o.notified_at.isoformat() }}" aria-label="通知時間 {{ o.notified_at.strftime('%H:%M') }}">{{ icon('history') }} {{ o.notified_at.strftime('%H:%M') }}</time>
+            <span class="offer-countdown{{ ' is-urgent' if o.seconds_left <= 10 }}" data-seconds-left="{{ o.seconds_left }}">{{ icon('history') }} 剩 <span>{{ o.seconds_left }}</span> 秒</span>
           </div>
           {{ ride_stops(o) }}
           <div class="driver-offer-person">

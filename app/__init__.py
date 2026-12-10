@@ -76,6 +76,7 @@ def create_app(database_url=None):
     else:
         dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
         dbm.ensure_payment_choice(app.config["DATABASE_URL"])
+        dbm.ensure_trip_timeline(app.config["DATABASE_URL"])
 
     # ---------- helpers ----------
     def login_required(role):
@@ -201,6 +202,9 @@ def create_app(database_url=None):
     def passenger():
         db, uid = dbm.get_db(), session["user_id"]
         active = svc.active_request(db, uid)
+        if active and active["status"] == "pending":
+            svc.expire_stale_dispatch(db, active["request_id"])
+            active = svc.active_request(db, uid)
         if active is None and (rid := request.args.get("ride", type=int)) is not None:
             active = db.execute(
                 """SELECT * FROM ride_request
@@ -333,17 +337,19 @@ def create_app(database_url=None):
     @login_required("driver")
     def driver():
         db, uid = dbm.get_db(), session["user_id"]
+        svc.expire_driver_offers(db, uid)
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         loc = db.execute("SELECT * FROM driver_location WHERE driver_id=%s", (uid,)).fetchone()
         vehicle = db.execute(
             "SELECT license_plate, brand, model, color FROM vehicle WHERE driver_id=%s AND is_in_use AND deleted_at IS NULL",
             (uid,)).fetchone()
         offers = db.execute(
-            """SELECT r.*, n.notified_at, u.name AS passenger_name
+            """SELECT r.*, n.notified_at, u.name AS passenger_name,
+                      GREATEST(0, CEIL(%s - EXTRACT(EPOCH FROM LOCALTIMESTAMP(0) - n.notified_at)))::int AS seconds_left
                FROM dispatch_notification n JOIN ride_request r USING(request_id)
                JOIN app_user u ON u.user_id = r.passenger_id
                WHERE n.driver_id=%s AND n.response_status='pending' AND r.status='pending'
-               ORDER BY n.notified_at""", (uid,)).fetchall()
+               ORDER BY n.notified_at""", (svc.DISPATCH_TIMEOUT, uid)).fetchall()
         current = db.execute(
             """SELECT t.trip_id, t.status, t.fare, r.passenger_id, r.pickup_latitude, r.pickup_longitude,
                       r.destination_latitude, r.destination_longitude,
@@ -535,6 +541,7 @@ def create_app(database_url=None):
     @login_required("driver")
     def d_respond(rid):
         accept = request.form.get("action") == "accept"
+        guarded(svc.expire_stale_dispatch, dbm.get_db(), rid)
         guarded(svc.respond, dbm.get_db(), session["user_id"], rid, accept,
                 request.form.get("plate"))
         return redirect(url_for("driver"))
@@ -580,6 +587,10 @@ def create_app(database_url=None):
     def api_passenger_state():
         json_login("passenger")
         db, uid = dbm.get_db(), session["user_id"]
+        pending = db.execute("SELECT request_id FROM ride_request WHERE passenger_id=%s AND status='pending'",
+                             (uid,)).fetchone()
+        if pending:
+            svc.expire_stale_dispatch(db, pending["request_id"])
         last = db.execute(
             """SELECT r.request_id, r.status, t.status AS ts, t.driver_id,
                       (SELECT COUNT(*) FROM dispatch_notification n WHERE n.request_id=r.request_id) AS n,
@@ -598,6 +609,7 @@ def create_app(database_url=None):
     def api_driver_state():
         json_login("driver")
         db, uid = dbm.get_db(), session["user_id"]
+        svc.expire_driver_offers(db, uid)
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         offers = db.execute(
             """SELECT n.request_id FROM dispatch_notification n JOIN ride_request r USING(request_id)

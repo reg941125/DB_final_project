@@ -4,6 +4,7 @@ import h3
 
 H3_RES = 8            # ~0.7 km^2 hexagons
 MAX_RINGS = 3         # search up to ring 3 (37 cells)
+DISPATCH_TIMEOUT = 30  # seconds a notified driver has to respond before the search moves on
 BASE_FARE = 70
 PER_KM = 15
 
@@ -184,6 +185,39 @@ def expand_search(db, request_id):
     return False
 
 
+def expire_stale_dispatch(db, request_id):
+    """Time out notifications nobody answered within DISPATCH_TIMEOUT and, once no driver is
+    left to answer, widen the search. There is no background job: this runs whenever the
+    passenger or a notified driver polls, so the request keeps moving while anyone is watching.
+    The request row is locked so a timeout can never race a driver accepting the same request."""
+    db.execute("BEGIN")
+    try:
+        req = db.execute("SELECT status FROM ride_request WHERE request_id=%s FOR UPDATE",
+                         (request_id,)).fetchone()
+        if req and req["status"] == "pending":
+            timed_out = db.execute(
+                """UPDATE dispatch_notification SET response_status='expired', responded_at=LOCALTIMESTAMP(0)
+                   WHERE request_id=%s AND response_status='pending'
+                     AND notified_at <= LOCALTIMESTAMP(0) - make_interval(secs => %s::float8)""",
+                (request_id, DISPATCH_TIMEOUT)).rowcount
+            still = db.execute("""SELECT 1 FROM dispatch_notification
+                                  WHERE request_id=%s AND response_status='pending'""",
+                               (request_id,)).fetchone()
+            if timed_out and not still:
+                expand_search(db, request_id)
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+
+
+def expire_driver_offers(db, driver_id):
+    """Run the timeout check for every request this driver currently has an open offer for."""
+    for row in db.execute("""SELECT request_id FROM dispatch_notification
+                             WHERE driver_id=%s AND response_status='pending'""", (driver_id,)).fetchall():
+        expire_stale_dispatch(db, row["request_id"])
+
+
 def respond(db, driver_id, request_id, accept, license_plate=None):
     db.execute("BEGIN")
     try:
@@ -284,7 +318,10 @@ def advance_trip(db, driver_id, trip_id):
         if not t or t["status"] not in NEXT_TRIP_STATUS:
             raise ServiceError("行程無法更新")
         new = NEXT_TRIP_STATUS[t["status"]]
-        if new == "ongoing":
+        if new == "arrived":
+            db.execute("UPDATE trip SET status=%s, arrived_at=LOCALTIMESTAMP(0) WHERE trip_id=%s",
+                       (new, trip_id))
+        elif new == "ongoing":
             db.execute("UPDATE trip SET status=%s, start_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
                        (new, trip_id))
         elif new == "completed":
@@ -298,8 +335,6 @@ def advance_trip(db, driver_id, trip_id):
             if method == "cash" and not paid:
                 # demo: cash is handed over before getting out, so the trip completes as paid
                 record_payment(db, trip_id, t["fare"], "succeeded", "cash")
-        else:
-            db.execute("UPDATE trip SET status=%s WHERE trip_id=%s", (new, trip_id))
         db.execute("COMMIT")
     except Exception:
         db.execute("ROLLBACK")
