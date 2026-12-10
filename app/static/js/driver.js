@@ -5,6 +5,35 @@
   const mobile = window.matchMedia('(max-width: 767px)');
   new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true })).observe(map.getContainer());
 
+  // On mobile the map is full-screen: keep points clear of the pinned status card and the floating cards.
+  const layout = document.querySelector('.driver-layout');
+  const statusCard = document.querySelector('.driver-status');
+  new ResizeObserver(() => {
+    const top = mobile.matches ? statusCard.getBoundingClientRect().bottom - layout.getBoundingClientRect().top : 0;
+    layout.style.setProperty('--driver-top', Math.round(top) + 'px');
+  }).observe(statusCard);
+  function mobileInsets() {
+    const box = map.getContainer().getBoundingClientRect();
+    const nav = statusCard.getBoundingClientRect();
+    const panel = document.querySelector('.driver-panel').getBoundingClientRect();
+    return { top: Math.max(0, nav.bottom - box.top), bottom: Math.max(0, box.bottom - panel.top) };
+  }
+  function fitPoints(bounds) {
+    const inset = mobile.matches ? mobileInsets() : null;
+    map.fitBounds(bounds.pad(.3), inset ? {
+      paddingTopLeft: [32, inset.top + 40],
+      paddingBottomRight: [56, inset.bottom + 24],
+      maxZoom: 16
+    } : {});
+  }
+  function centerOn(point, zoom = map.getZoom()) {
+    map.setView(point, zoom, { animate: false });
+    if (mobile.matches) {
+      const inset = mobileInsets();
+      map.panBy([0, Math.round((inset.bottom - inset.top) / 2)], { animate: false });
+    }
+  }
+
   const recenterButton = $('btn-recenter');
   const gpsStatus = $('gps-status');
   const gpsDescription = $('gps-description');
@@ -59,7 +88,7 @@
 
   if (me) placeMe(me);
   recenterButton.addEventListener('click', () => {
-    if (me) map.panTo(me);
+    if (me) centerOn(me);
   });
 
   const onlineForm = $('driver-go-online');
@@ -100,7 +129,7 @@
       const point = [position.coords.latitude, position.coords.longitude];
       const isFirstLocation = !me;
       placeMe(point);
-      if (isFirstLocation && !P.trip && !P.offers.length) map.panTo(point);
+      if (isFirstLocation && !P.trip && !P.offers.length) centerOn(point);
       if (sending || Date.now() - lastAttempt < 8000) return;
       sending = true;
       lastAttempt = Date.now();
@@ -129,8 +158,7 @@
     document.querySelectorAll('.offer').forEach(x => x.classList.toggle('focus', x === el));
     const o = P.offers.find(x => x.id == el.dataset.id);
     const pts = [o.pickup, o.dest].concat(me ? [me] : []);
-    map.fitBounds(L.latLngBounds(pts).pad(.3));
-    if (mobile.matches) map.getContainer().scrollIntoView({ block: 'start' });
+    fitPoints(L.latLngBounds(pts));
   }));
 
   if (P.trip) {
@@ -141,8 +169,8 @@
     L.polyline([t.pickup, t.dest], { color: mapColor('blue'), weight: 3, dashArray: '6 8', opacity: .6 }).addTo(group);
   }
   const bounds = group.getBounds();
-  if (bounds.isValid()) map.fitBounds(bounds.extend(me || bounds.getCenter()).pad(.3));
-  else if (me) map.setView(me, 14);
+  if (bounds.isValid()) fitPoints(bounds.extend(me || bounds.getCenter()));
+  else if (me) centerOn(me, 14);
 
   if (P.gps_active) watchDriverPosition();
   poll('/api/driver/state', null, 3000);

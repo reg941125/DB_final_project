@@ -2,7 +2,7 @@
 {% from "_ui.html" import icon, steps %}
 {% block page_class %}driver-home{% endblock %}
 {% block flash_messages %}{% endblock %}
-{% block dashboard_title %}<h1 class="topbar-title">首頁</h1>{% endblock %}
+{% block dashboard_title %}<h1 class="topbar-title"><span class="desktop-only">首頁</span><span class="mobile-only">接單</span></h1>{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
@@ -51,7 +51,7 @@
     </div>
   </section>
 
-  <aside class="map-controls" aria-label="接單與位置管理">
+  <div class="driver-status">
     <section class="card dispatch-card" aria-labelledby="driver-status-title">
       <div class="dispatch-header">
         <span class="feature-icon {{ me.status }}">{{ icon('power') }}</span>
@@ -60,11 +60,11 @@
           <p class="muted">{{ status_info[1] }}</p>
         </div>
         {% if me.status == 'busy' %}
-          <button class="dispatch-toggle" type="button" disabled>{{ status_info[2] }}</button>
+          <button class="dispatch-action" type="button" disabled>{{ status_info[2] }}</button>
         {% else %}
           <form method="post" action="{{ url_for('d_status') }}"{% if me.status == 'offline' %} id="driver-go-online"{% endif %}>
             <input type="hidden" name="to" value="{{ 'online' if me.status == 'offline' else 'offline' }}">
-            <button class="dispatch-toggle {{ 'ok' if me.status == 'offline' else 'danger' }}" type="submit">{{ status_info[2] }}</button>
+            <button class="dispatch-action {{ 'ok' if me.status == 'offline' else 'danger' }}" type="submit">{{ status_info[2] }}</button>
           </form>
         {% endif %}
       </div>
@@ -81,12 +81,28 @@
             <p class="muted">尚未設定接單車輛</p>
           {% endif %}
         </div>
-        <a class="btn dispatch-toggle" href="{{ url_for('driver_vehicles') }}">{{ '更換車輛' if vehicle else '設定車輛' }}</a>
+        <a class="btn dispatch-action{{ ' desktop-only' if vehicle }}" href="{{ url_for('driver_vehicles') }}">{{ '更換車輛' if vehicle else '設定車輛' }}</a>
       </div>
     </section>
 
+    <section class="card position-card" aria-labelledby="driver-position-title">
+      <div class="driver-position-header">
+        <h2 id="driver-position-title">即時定位</h2>
+        <span id="gps-status" class="badge offline" role="status">{{ '未啟用' if me.status == 'offline' else '定位中' }}</span>
+      </div>
+      <div class="driver-position-details">
+        <span class="feature-icon">{{ icon('locate') }}</span>
+        <div>
+          <strong id="gps-description">{{ '上線後將開始定位' if me.status == 'offline' else '正在取得 GPS 位置' }}</strong>
+          <p class="muted driver-updated">最後更新於 <time id="loc-updated"{% if loc %} datetime="{{ loc.updated_at.isoformat() }}"{% endif %}>{{ loc.updated_at.strftime('%H:%M:%S') if loc else '—' }}</time></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="driver-panel">
     {% if current %}
-    <section class="card driver-ride-card" aria-labelledby="driver-trip-title" tabindex="0">
+    <section class="card driver-ride-card is-active" aria-labelledby="driver-trip-title" tabindex="0">
       <h2 id="driver-trip-title">目前行程</h2>
       <div class="driver-trip-summary">
         <span class="driver-trip-stage">{{ {'assigned':'前往上車地點', 'arrived':'已抵達上車地點', 'ongoing':'行程中'}[current.status] }}</span>
@@ -101,7 +117,7 @@
       </form>
     </section>
     {% else %}
-    <section class="card driver-ride-card {{ 'has-offers' if offers }}" aria-labelledby="dispatch-notifications-title" tabindex="0">
+    <section class="card driver-ride-card {{ 'has-offers is-active' if offers }}" aria-labelledby="dispatch-notifications-title" tabindex="0">
       <h2 class="row" id="dispatch-notifications-title">{{ icon('bell') if offers }}{{ '新叫車通知' if offers else '叫車通知' }}{% if offers|length > 1 %}<span class="badge">{{ offers|length }}</span>{% endif %}</h2>
       {% for o in offers %}
         <article class="offer" data-id="{{ o.request_id }}">
@@ -112,7 +128,7 @@
           {{ ride_stops(o) }}
           <div class="driver-offer-person">
             {{ ride_passenger(o) }}
-            <button class="offer-map" type="button">{{ icon('pin') }} 在地圖查看</button>
+            <button class="offer-map tinted" type="button">{{ icon('pin') }} 在地圖查看</button>
           </div>
           {% if not vehicle %}<p class="muted">請先設定接單車輛。</p>{% endif %}
           <form class="driver-offer-actions" method="post" action="{{ url_for('d_respond', rid=o.request_id) }}">
@@ -131,20 +147,7 @@
     </section>
     {% endif %}
 
-    <section class="card position-card" aria-labelledby="driver-position-title">
-      <div class="driver-position-header">
-        <h2 id="driver-position-title">即時定位</h2>
-        <span id="gps-status" class="badge offline" role="status">{{ '未啟用' if me.status == 'offline' else '定位中' }}</span>
-      </div>
-      <div class="driver-position-details">
-        <span class="feature-icon">{{ icon('locate') }}</span>
-        <div>
-          <strong id="gps-description">{{ '上線後將開始定位' if me.status == 'offline' else '正在取得 GPS 位置' }}</strong>
-          <p class="muted driver-updated">最後更新於 <time id="loc-updated"{% if loc %} datetime="{{ loc.updated_at.isoformat() }}"{% endif %}>{{ loc.updated_at.strftime('%H:%M:%S') if loc else '—' }}</time></p>
-        </div>
-      </div>
-    </section>
-  </aside>
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}

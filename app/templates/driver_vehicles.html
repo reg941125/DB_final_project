@@ -75,6 +75,8 @@
                 aria-haspopup="dialog" aria-controls="vehicle-delete-dialog" data-delete-vehicle="{{ v.license_plate }}"
                 data-delete-url="{{ url_for('d_vehicle_delete', plate=v.license_plate) }}">{{ icon('trash') }}</button>
       {% endif %}
+      <button class="vehicle-more mobile-only" type="button" aria-label="{{ v.license_plate }} 更多操作"
+              aria-haspopup="dialog" aria-controls="vehicle-actions" data-vehicle-actions>{{ icon('more') }}</button>
     </div>
   </article>
 {% endmacro %}
@@ -88,7 +90,7 @@
         <div class="flash error" role="alert">{{ message }}</div>
       {% endfor %}
     {% endif %}
-    <section aria-labelledby="active-vehicle-title">
+    <section class="active-vehicle-section" aria-labelledby="active-vehicle-title">
       <div class="vehicle-list-heading"><h2 id="active-vehicle-title">使用中車輛</h2></div>
       {% if active_vehicle %}
         {{ vehicle_card(active_vehicle, busy) }}
@@ -98,10 +100,12 @@
     </section>
 
     <section class="spare-vehicle-section" aria-labelledby="spare-vehicles-title">
-      <div class="vehicle-list-heading"><h2 id="spare-vehicles-title">備用車輛</h2></div>
+      <div class="vehicle-list-heading">
+        <h2 id="spare-vehicles-title">備用車輛</h2>
+      </div>
       {% if busy and spare_vehicles %}<p class="muted">完成目前行程後即可切換使用中的車輛。</p>{% endif %}
       {% if spare_vehicles %}
-        <div class="vehicle-rows">
+        <div class="vehicle-rows" role="group" aria-labelledby="spare-vehicles-title">
           {% for v in spare_vehicles %}{{ vehicle_card(v, busy) }}{% endfor %}
         </div>
       {% else %}
@@ -117,12 +121,19 @@
       {{ add_field('brand', '車輛廠牌', 50, add_values, add_errors) }}
       {{ add_field('model', '車輛型號', 50, add_values, add_errors) }}
       {{ color_picker('add-vehicle-color', add_values.get('color', ''), typed_color=add_values.get('custom_color', ''), errors=add_errors) }}
-      <button class="primary" type="submit">新增車輛</button>
+      <div class="vehicle-add-actions">
+        <button type="button" id="close-add-vehicle" hidden>取消</button>
+        <button class="primary block" type="submit">新增車輛</button>
+      </div>
     </form>
   </section>
 </div>
 
-<dialog class="dialog dialog-lg" id="vehicle-edit-dialog" aria-labelledby="vehicle-edit-title"{% if editing %} data-open-on-load{% endif %}>
+<div class="vehicle-add-bar mobile-only">
+  <button class="primary block" type="button" id="open-add-vehicle" aria-haspopup="dialog" aria-controls="vehicle-add-dialog" hidden>{{ icon('plus') }} 新增車輛</button>
+</div>
+<dialog class="dialog dialog-lg dialog-sheet" id="vehicle-add-dialog" aria-labelledby="vehicle-add-title"></dialog>
+<dialog class="dialog dialog-lg dialog-sheet" id="vehicle-edit-dialog" aria-labelledby="vehicle-edit-title"{% if editing %} data-open-on-load{% endif %}>
   <h2 class="dialog-title" id="vehicle-edit-title">編輯車輛</h2>
   {% if editing %}
     {% for message in get_flashed_messages(category_filter=['error']) %}
@@ -140,13 +151,24 @@
     </div>
   </form>
 </dialog>
-<dialog class="dialog" id="vehicle-delete-dialog" aria-labelledby="vehicle-delete-title" aria-describedby="vehicle-delete-description">
+<dialog class="dialog dialog-alert" id="vehicle-delete-dialog" aria-labelledby="vehicle-delete-title" aria-describedby="vehicle-delete-description">
   <h2 class="dialog-title" id="vehicle-delete-title">刪除車輛？</h2>
   <p class="dialog-message" id="vehicle-delete-description">車輛 <strong id="vehicle-delete-plate"></strong> 將從備用車輛清單移除。</p>
   <div class="dialog-actions">
     <form method="dialog"><button type="submit" autofocus>取消</button></form>
     <form method="post" id="vehicle-delete-form"><button class="danger" type="submit">確認刪除</button></form>
   </div>
+</dialog>
+<dialog class="dialog dialog-sheet" id="vehicle-actions" aria-labelledby="vehicle-actions-title" aria-describedby="vehicle-actions-detail">
+  <h2 class="dialog-title" id="vehicle-actions-title"></h2>
+  <p class="dialog-message" id="vehicle-actions-detail"></p>
+  <div class="action-list">
+    <button type="button" data-vehicle-action="use">{{ icon('check') }} 設為使用中車輛</button>
+    <button type="button" data-vehicle-action="edit">{{ icon('pencil') }} 編輯車輛資料</button>
+    <button type="button" class="danger" data-vehicle-action="delete">{{ icon('trash') }} 刪除車輛</button>
+  </div>
+  <p class="muted action-list-note" data-vehicle-busy-note hidden>完成目前行程後即可切換使用中的車輛。</p>
+  <div class="dialog-actions"><button type="button" data-close-dialog>取消</button></div>
 </dialog>
 {% endblock %}
 {% block scripts %}

@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon, steps %}
 {% block page_class %}passenger-page{% endblock %}
-{% block dashboard_title %}<h1 class="topbar-title">首頁</h1>{% endblock %}
+{% block dashboard_title %}<h1 class="topbar-title"><span class="desktop-only">首頁</span><span class="mobile-only">叫車</span></h1>{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
 {% block dashboard_actions %}
   <a class="btn history-link" href="{{ url_for('passenger_history') }}">{{ icon('history') }} 行程與付款紀錄</a>
 {% endblock %}
-{% macro fare_summary(amount=none, note=none) %}
+{% macro fare_summary(amount=none, note=none, label=none) %}
 <div class="fare-summary">
-  <div>{{ '預估車資' if amount is none else '本次車資' }}<br><small>{{ note or '起跳 $%s ＋每公里 $%s'|format(base_fare, per_km) }}</small></div>
-  {% if amount is none %}<div class="fare" id="fare" aria-live="polite">—</div>
-  {% else %}<div class="fare">${{ '%.0f'|format(amount) }}</div>{% endif %}
+  <span class="fare-label">{{ label or ('預估車資' if amount is none else '本次車資') }}</span>
+  {% if amount is none %}<span class="fare" id="fare" aria-live="polite">—</span>
+  {% else %}<span class="fare">NT${{ '%.0f'|format(amount) }}</span>{% endif %}
+  <small class="fare-note">{% if note %}{{ note }}{% else %}直線距離 <span id="dist">—</span> · 現金付款{% endif %}</small>
 </div>
 {% endmacro %}
 {% block body %}
@@ -21,17 +22,17 @@
     <div id="map" role="region" aria-label="行程地圖"></div>
     {% if not active %}<p class="notice map-notice" id="map-point-hint" role="status" hidden></p>{% endif %}
     <div class="legend">
-      <span><i class="legend-gps"></i>我的位置</span>
+      <span class="legend-extra"><i class="legend-gps"></i>我的位置</span>
       <span><i class="legend-pickup"></i>上車點</span>
       <span><i class="legend-destination"></i>目的地</span>
-      <span><i class="legend-hex"></i>H3 搜尋範圍</span>
+      <span class="legend-extra"><i class="legend-hex"></i>H3 搜尋範圍</span>
     </div>
   </div>
 
-  <aside class="map-controls" aria-label="叫車操作">
+  <aside class="map-controls" aria-label="叫車操作" tabindex="0">
   {% if not active %}
     <div class="card glass passenger-card booking-card">
-      <h2 class="mobile-booking-title">規劃行程</h2>
+      <div class="booking-points">
       {% for kind, label in [('pickup', '出發點'), ('dest', '目的地')] %}
       <fieldset class="booking-point">
         <legend>{{ label }}</legend>
@@ -52,26 +53,19 @@
         </div>
       </fieldset>
       {% endfor %}
+      </div>
       <div class="passenger-card-footer">
         <dl class="kv">
           <dt class="booking-location-summary">出發點</dt><dd class="booking-location-summary" id="pickup-txt" aria-live="polite">尚未設定</dd>
           <dt class="booking-location-summary">目的地</dt><dd class="booking-location-summary" id="dest-txt" aria-live="polite">尚未設定</dd>
-          <dt>直線距離</dt><dd id="dist">—</dd>
         </dl>
-        {{ fare_summary() }}
         <form method="post" action="{{ url_for('p_request') }}">
-          <fieldset class="payment-picker">
-            <legend>付款方式</legend>
-            <div class="role-picker">
-              <label class="btn"><input type="radio" name="payment_type" value="card" checked><span>{{ icon('wallet') }} 信用卡</span></label>
-              <label class="btn"><input type="radio" name="payment_type" value="cash"><span>現金</span></label>
-            </div>
-            <p class="payment-hint" data-method="card">媒合成功時扣款，取消行程將全額退款</p>
-            <p class="payment-hint" data-method="cash">請於下車前以現金支付</p>
-          </fieldset>
           <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
           <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
-          <button class="primary block" id="submit" disabled>確認叫車</button>
+          <div class="booking-submit">
+            {{ fare_summary() }}
+            <button class="primary block" id="submit" disabled>確認叫車</button>
+          </div>
         </form>
       </div>
     </div>
@@ -80,12 +74,17 @@
     {% set unavailable = r.status == 'unavailable' %}
     {% set step = {'pending':0,'assigned':1,'arrived':2,'ongoing':3}[t.status if t else 'pending'] %}
     {% set can_cancel = r.status == 'pending' or (t and t.status in ('assigned','arrived')) %}
-    <div class="card glass passenger-card">
-      {% if t %}<h2 class="trip-heading"><span class="badge {{ t.status }}">{{ t.status|zh }}</span></h2>{% endif %}
+    <div class="card glass passenger-card trip-card{{ ' is-matching' if not t }}">
+      <div class="trip-status">
+      {% if t %}
+        <h2 class="trip-heading"><span class="badge {{ t.status }}">{{ t.status|zh }}</span></h2>
+        <h3 class="trip-status-title mobile-only">{{ {'assigned': '司機正在前往上車點', 'arrived': '司機已抵達上車點', 'ongoing': '行程進行中'}[t.status] }}</h3>
+      {% endif %}
       {{ steps(['媒合司機','司機前往','司機抵達','行程中'], step) }}
       <div class="trip-details">
       {% if not t %}
         <section class="matching-summary" aria-label="媒合結果">
+          <div class="matching-progress mobile-only" aria-hidden="true"><span></span></div>
           <div class="matching-radar" id="matching-radar" aria-hidden="true">
             <span class="matching-radar-sweep"><span class="matching-radar-dot"></span></span>
             <span class="matching-radar-car">{{ icon('car') }}</span>
@@ -110,29 +109,35 @@
       {% else %}
         <div class="driver-card">
           <div class="avatar">{{ icon('user') }}</div>
-          <div><b>{{ t.driver_name }}</b> · {{ t.driver_phone }}<br>
-            <span class="muted">{{ t.color }} {{ t.brand }} {{ t.model }} · {{ t.license_plate }}</span></div>
+          <div class="driver-card-info">
+            <div><b>{{ t.driver_name }}</b><span class="driver-card-phone"> · {{ t.driver_phone }}</span></div>
+            <div class="driver-card-vehicle muted"><span class="driver-card-plate">{{ t.license_plate }}</span><span class="driver-card-sep"> · </span><span>{{ t.color }} {{ t.brand }} {{ t.model }}</span></div>
+          </div>
+          {% if t.driver_phone %}
+            <a class="btn tinted driver-call mobile-only" href="tel:{{ t.driver_phone|replace('-', '') }}" aria-label="撥打電話給司機 {{ t.driver_name }}">{{ icon('phone') }}</a>
+          {% endif %}
         </div>
-        <p class="muted">司機位置會定期更新於地圖。</p>
+        <p class="muted trip-map-hint">司機位置會定期更新於地圖。</p>
       {% endif %}
+      </div>
       </div>
       <div class="passenger-card-footer">
         {% if r.payment_type == 'cash' %}{% set pay_note = '現金 · 請於下車前支付' %}
         {% elif t %}{% set pay_note = '信用卡 · 已於媒合時扣款' %}
         {% elif unavailable %}{% set pay_note = '信用卡 · 未扣款' %}
         {% else %}{% set pay_note = '信用卡 · 媒合成功後扣款' %}{% endif %}
-        {{ fare_summary(r.estimated_fare, pay_note) }}
+        {{ fare_summary(r.estimated_fare, pay_note, none if t else '預估車資') }}
         {% if can_cancel %}
           <button class="danger block" type="button" id="open-cancel-ride" aria-haspopup="dialog" aria-controls="cancel-ride">取消叫車</button>
         {% elif unavailable %}
-          <a class="btn primary block" id="return-to-booking" href="{{ url_for('passenger') }}" hidden>返回叫車頁面</a>
+          <a class="btn primary block" id="return-to-booking" href="{{ url_for('passenger') }}" hidden>重新叫車</a>
         {% endif %}
       </div>
     </div>
     {% if can_cancel %}
-    <dialog class="dialog" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
+    <dialog class="dialog dialog-alert" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
       <h2 class="dialog-title" id="cancel-ride-title">取消這次叫車？</h2>
-      <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務，您可以隨時重新叫車。
+      <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務。<br>您可以隨時重新叫車。
         {%- if t and r.payment_type != 'cash' %}已扣款的 NT${{ '%.0f'|format(r.estimated_fare) }} 將全額退回信用卡。{% endif %}</p>
       <div class="dialog-actions">
         <form method="dialog"><button type="submit" autofocus>繼續叫車</button></form>

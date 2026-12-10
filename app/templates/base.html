@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>叫車系統</title>
 <meta name="theme-color" content="#f5f5f7">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" media="(min-width: 768px)">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 {% block head %}{% endblock %}
 </head>
@@ -24,9 +24,10 @@
         </span>
         {% block dashboard_actions %}{% endblock %}
         <a class="btn logout-link" href="{{ url_for('logout') }}">登出</a>
+        <button class="btn topbar-icon-button account-button mobile-only" type="button" aria-label="帳戶" aria-haspopup="dialog" aria-controls="account-sheet" data-open-dialog="account-sheet">{{ icon('account') }}</button>
       </nav>
     {% else %}
-      <span class="topbar-title project-title">115-1 資料庫管理期末專案 第20組 叫車系統</span>
+      <span class="topbar-title project-title"><span class="desktop-only">115-1 資料庫管理期末專案 第20組 </span>叫車系統</span>
     {% endif %}
   </div>
 </header>
@@ -42,13 +43,29 @@
   <nav class="mobile-tabs" aria-label="主選單">
     {% if session.role == 'driver' %}
       {{ mobile_tab('driver', 'car-front', '接單', request.endpoint) }}
+      {{ mobile_tab('driver_vehicles', 'key', '車輛管理', request.endpoint) }}
       {{ mobile_tab('driver_history', 'history', '行程紀錄', request.endpoint) }}
-      {{ mobile_tab('driver_vehicles', 'car', '車輛管理', request.endpoint) }}
     {% else %}
       {{ mobile_tab('passenger', 'route', '叫車', request.endpoint) }}
       {{ mobile_tab('passenger_history', 'history', '行程與付款', request.endpoint, 'passenger_history_detail') }}
     {% endif %}
   </nav>
+  <dialog class="dialog dialog-sheet account-sheet" id="account-sheet" aria-labelledby="account-sheet-title">
+    <div class="account-summary">
+      <span class="avatar">{{ icon('user') }}</span>
+      <div>
+        <h2 class="dialog-title" id="account-sheet-title">{{ session.name }}</h2>
+        <p class="dialog-message">{{ '司機' if session.role == 'driver' else '乘客' }}帳戶</p>
+      </div>
+      {% if session.role == 'driver' and driver_status is defined %}
+        <span class="badge {{ driver_status }}">{{ {'available': '接單中', 'offline': '離線中', 'busy': '行程中'}[driver_status] }}</span>
+      {% endif %}
+    </div>
+    <div class="dialog-actions">
+      <button type="button" data-close-dialog>關閉</button>
+      <a class="btn danger" href="{{ url_for('logout') }}">登出</a>
+    </div>
+  </dialog>
 {% endif %}
 {% block scripts %}{% endblock %}
 <script src="{{ url_for('static', filename='js/ui.js') }}" defer></script>

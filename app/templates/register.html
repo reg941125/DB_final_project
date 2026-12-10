@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon, password_field %}
-{% block page_class %}auth{% endblock %}
+{% block page_class %}auth register-page{% endblock %}
 {% block flash_messages %}
 {% for cat, msg in get_flashed_messages(with_categories=true) if cat != 'error' %}
   <div class="flash {{ cat }}" role="status">{{ msg }}</div>
@@ -33,7 +33,7 @@
     {{ field('email', '電子郵件', 'email', 'email') }}
     {{ password_field('register-password', 'new-password') }}
     {{ field('license_no', '駕照號碼', 'text', 'off', true) }}
-    <div>
+    <div class="register-actions">
       <button class="primary block" type="submit"{% if registration_complete %} disabled{% endif %}>建立帳號</button>
       <p class="form-error" role="alert">{{ get_flashed_messages(category_filter=['error']) | join(' ') }}</p>
       {% if registration_complete %}

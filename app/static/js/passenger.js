@@ -5,15 +5,29 @@
   const $ = id => document.getElementById(id);
   const overlay = window.matchMedia('(min-width: 1051px)');
   const mobile = window.matchMedia('(max-width: 767px)');
-  const fitPoints = points => map.fitBounds(L.latLngBounds(points).pad(.25), {
-    paddingTopLeft: [24, 24],
-    paddingBottomRight: [overlay.matches ? 392 : 24, mobile.matches ? 68 : 88],
-    maxZoom: 16,
-    animate: false
-  });
+  // On phones the map fills the screen: keep points clear of the nav bar above and the card stack below.
+  function mobileInsets() {
+    const box = map.getContainer().getBoundingClientRect();
+    const nav = document.querySelector('.topbar').getBoundingClientRect();
+    const cards = document.querySelector('.map-controls').getBoundingClientRect();
+    return { top: Math.max(0, nav.bottom - box.top), bottom: Math.max(0, box.bottom - cards.top) };
+  }
+  function fitPoints(points) {
+    const inset = mobile.matches ? mobileInsets() : null;
+    map.fitBounds(L.latLngBounds(points).pad(.25), {
+      paddingTopLeft: [24, inset ? inset.top + 48 : 24],
+      paddingBottomRight: [overlay.matches ? 392 : 24, inset ? inset.bottom + 16 : 88],
+      maxZoom: 16,
+      animate: false
+    });
+  }
   function focusPoint(point, zoom = map.getZoom()) {
     map.setView(point, zoom, { animate: false });
     if (overlay.matches) map.panBy([188, 0], { animate: false });
+    else if (mobile.matches) {
+      const inset = mobileInsets();
+      map.panBy([0, Math.round((inset.bottom - inset.top) / 2)], { animate: false });
+    }
   }
 
 
@@ -83,7 +97,6 @@
       if (mobile.matches && button.dataset.mapPoint) {
         mapHint.hidden = false;
         mapHint.textContent = button.dataset.mapPoint === 'pickup' ? '點選地圖設定出發點' : '點選地圖設定目的地';
-        map.getContainer().scrollIntoView({ block: 'start' });
       }
     });
   });
@@ -120,7 +133,7 @@
     if (!ok) { $('dist').textContent = '—'; $('fare').textContent = '—'; return; }
     const km = haversineKm(pts.pickup, pts.dest);
     $('dist').textContent = km.toFixed(2) + ' km';
-    $('fare').textContent = '$' + Math.round(P.baseFare + P.perKm * km);
+    $('fare').textContent = 'NT$' + Math.round(P.baseFare + P.perKm * km);
   }
 
   map.on('click', e => {

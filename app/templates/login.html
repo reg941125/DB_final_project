@@ -12,7 +12,7 @@
   <form id="login-form" class="form-stack" method="post" action="{{ url_for('login') }}" autocomplete="off" data-inline-validation>
     <fieldset>
       <legend>登入身分</legend>
-      <div class="role-picker">
+      <div class="role-picker segmented-picker">
         <label class="btn"><input type="radio" name="role" value="passenger" checked><span>{{ icon('user') }} 乘客</span></label>
         <label class="btn"><input type="radio" name="role" value="driver"><span>{{ icon('car') }} 司機</span></label>
       </div>

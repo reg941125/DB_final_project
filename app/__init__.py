@@ -266,8 +266,6 @@ def create_app(database_url=None):
         return render_template("passenger_history.html", groups=group_by_day(history, "request_time"),
                                counts=counts, payments=payments,
                                paid_total=total("succeeded") - total("refunded"),
-                               charge_count=sum(p["payment_status"] == "succeeded" for p in payments),
-                               refund_count=sum(p["payment_status"] == "refunded" for p in payments),
                                view="payments" if request.args.get("view") == "payments" else "trips")
 
     @app.get("/passenger/history/<int:rid>")
@@ -297,8 +295,8 @@ def create_app(database_url=None):
         def go():
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
-            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng,
-                                      request.form.get("payment_type"))
+            # Cash is the only payment method offered to passengers.
+            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng, "cash")
         rid = guarded(go)
         return redirect(url_for("passenger", ride=rid))
 

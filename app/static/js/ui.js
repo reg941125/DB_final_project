@@ -224,3 +224,18 @@ if (rateDialog) {
 document.querySelectorAll('[data-close-dialog]').forEach(button => {
   button.addEventListener('click', () => button.closest('dialog').close());
 });
+
+// Generic dialog openers (e.g. the mobile account sheet).
+document.querySelectorAll('[data-open-dialog]').forEach(button => {
+  button.addEventListener('click', () => document.getElementById(button.dataset.openDialog)?.showModal());
+});
+
+// Bottom sheets close when the dimmed backdrop above them is tapped, like iOS sheets.
+document.querySelectorAll('dialog.dialog-sheet').forEach(sheet => {
+  sheet.addEventListener('click', event => {
+    if (event.target !== sheet) return;
+    const box = sheet.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) sheet.close();
+  });
+});

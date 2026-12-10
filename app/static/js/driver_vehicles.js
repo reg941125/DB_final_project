@@ -1,3 +1,6 @@
+const addDialog = document.getElementById('vehicle-add-dialog');
+const colorPickerNative = window.matchMedia('(max-width: 767px)');
+
 function setupVehicleColorPicker(root) {
   const nativeSelect = root.querySelector('select');
   const dropdown = root.querySelector('.vehicle-color-dropdown');
@@ -18,13 +21,14 @@ function setupVehicleColorPicker(root) {
     const borderHeight = 2 * menu.clientTop;
     const viewport = window.visualViewport;
     const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    const availableHeight = () => Math.min(addCard.getBoundingClientRect().bottom - addCard.clientTop, viewportBottom)
+    const container = root.closest('.vehicle-form-card, dialog');
+    const availableHeight = () => Math.min(container.getBoundingClientRect().bottom - container.clientTop, viewportBottom)
       - menu.getBoundingClientRect().top;
 
     if (ensureFirstRow) {
       const missing = rowHeight + borderHeight - availableHeight();
       if (missing > 0) {
-        const scroller = addCard.scrollHeight > addCard.clientHeight ? addCard : window;
+        const scroller = container.scrollHeight > container.clientHeight ? container : window;
         scroller.scrollBy(0, Math.ceil(missing));
       }
     }
@@ -36,6 +40,7 @@ function setupVehicleColorPicker(root) {
 
   if (addCard) {
     addCard.addEventListener('scroll', () => fitMenu());
+    addDialog.addEventListener('scroll', () => fitMenu());
     window.addEventListener('scroll', () => fitMenu());
     window.addEventListener('resize', () => fitMenu());
   }
@@ -114,14 +119,30 @@ function setupVehicleColorPicker(root) {
   nativeSelect.addEventListener('invalid', event => {
     event.preventDefault();
     trigger.setAttribute('aria-invalid', 'true');
+    nativeSelect.setAttribute('aria-invalid', 'true');
     error.textContent = '請選擇顏色。';
     if (Array.from(nativeSelect.form.elements).find(field => field.willValidate && !field.validity.valid) === nativeSelect) {
-      trigger.focus();
+      (dropdown.hidden ? nativeSelect : trigger).focus();
     }
   });
 
-  nativeSelect.hidden = true;
-  dropdown.hidden = false;
+  // Phones use the native select (system wheel / sheet picker); larger screens get the swatch dropdown.
+  nativeSelect.addEventListener('change', () => {
+    if (!dropdown.hidden) return;
+    update();
+    error.textContent = '';
+    trigger.removeAttribute('aria-invalid');
+    nativeSelect.removeAttribute('aria-invalid');
+    if (nativeSelect.value === '__custom__') customInput.focus();
+  });
+  function syncPickerMode() {
+    const native = colorPickerNative.matches;
+    if (native) close();
+    nativeSelect.hidden = !native;
+    dropdown.hidden = native;
+  }
+  colorPickerNative.addEventListener('change', syncPickerMode);
+  syncPickerMode();
   update();
 
   return color => {
@@ -131,6 +152,7 @@ function setupVehicleColorPicker(root) {
     update();
     error.textContent = '';
     trigger.removeAttribute('aria-invalid');
+    nativeSelect.removeAttribute('aria-invalid');
     close();
   };
 }
@@ -199,8 +221,10 @@ function fieldMessage(field) {
 
 function showVehicleFieldError(field, message) {
   document.getElementById(field.getAttribute('aria-describedby')).textContent = message;
-  if (message) field.setAttribute('aria-invalid', 'true');
-  else field.removeAttribute('aria-invalid');
+  for (const control of field === colorTrigger ? [colorTrigger, color] : [field]) {
+    if (message) control.setAttribute('aria-invalid', 'true');
+    else control.removeAttribute('aria-invalid');
+  }
   return Boolean(message);
 }
 
@@ -221,7 +245,74 @@ addForm.addEventListener('submit', event => {
   const invalid = fields.filter(field => showVehicleFieldError(field, fieldMessage(field)));
   if (invalid.length) {
     event.preventDefault();
-    invalid[0].focus();
+    (invalid[0] === colorTrigger && colorTrigger.closest('[hidden]') ? color : invalid[0]).focus();
   }
 });
-fields.find(field => field.hasAttribute('aria-invalid'))?.focus();
+const addCard = addForm.closest('.vehicle-form-card');
+const addHeading = document.getElementById('vehicle-add-title');
+const addActions = addForm.querySelector('.vehicle-add-actions');
+const openAdd = document.getElementById('open-add-vehicle');
+const closeAdd = document.getElementById('close-add-vehicle');
+const mobile = window.matchMedia('(max-width: 767px)');
+const vehicleListPane = document.querySelector('.vehicle-list-pane');
+
+function syncAddForm() {
+  const useDialog = mobile.matches;
+  if (!useDialog && addDialog.open) addDialog.close();
+  (useDialog ? addDialog : addCard).append(addHeading, addForm);
+  addHeading.classList.toggle('dialog-title', useDialog);
+  addForm.classList.toggle('dialog-body', useDialog);
+  addActions.classList.toggle('dialog-actions', useDialog);
+  addCard.hidden = useDialog;
+  openAdd.hidden = closeAdd.hidden = !useDialog;
+  vehicleListPane.tabIndex = useDialog ? -1 : 0;
+}
+
+openAdd.addEventListener('click', () => addDialog.showModal());
+closeAdd.addEventListener('click', () => addDialog.close());
+mobile.addEventListener('change', syncAddForm);
+syncAddForm();
+
+const firstInvalid = fields.find(field => field.hasAttribute('aria-invalid'));
+if (firstInvalid && mobile.matches) addDialog.showModal();
+firstInvalid?.focus();
+
+// Mobile action sheet: one "⋯" per vehicle card relays to that card's own controls.
+const actionSheet = document.getElementById('vehicle-actions');
+let actionCard = null;
+const sheetAction = name => actionSheet.querySelector(`[data-vehicle-action="${name}"]`);
+const cardUseButton = card => card.querySelector('form button[type=submit]');
+document.querySelectorAll('[data-vehicle-actions]').forEach(button => {
+  button.addEventListener('click', () => {
+    actionCard = button.closest('.vehicle-card');
+    const vehicle = JSON.parse(actionCard.querySelector('[data-vehicle]').dataset.vehicle);
+    const useButton = cardUseButton(actionCard);
+    document.getElementById('vehicle-actions-title').textContent = vehicle.plate;
+    document.getElementById('vehicle-actions-detail').textContent = `${vehicle.brand} ${vehicle.model} · ${vehicle.color}`;
+    sheetAction('use').hidden = !useButton;
+    sheetAction('use').disabled = Boolean(useButton?.disabled);
+    actionSheet.querySelector('[data-vehicle-busy-note]').hidden = !useButton?.disabled;
+    sheetAction('delete').hidden = !actionCard.querySelector('[data-delete-vehicle]');
+    actionSheet.showModal();
+  });
+});
+sheetAction('use').addEventListener('click', event => {
+  const useButton = cardUseButton(actionCard);
+  if (!useButton || useButton.disabled) return;
+  event.currentTarget.disabled = true;
+  event.currentTarget.classList.add('is-loading');
+  useButton.form.requestSubmit(useButton);
+});
+sheetAction('edit').addEventListener('click', () => {
+  actionSheet.close();
+  actionCard.querySelector('[data-vehicle]').click();
+});
+sheetAction('delete').addEventListener('click', () => {
+  actionSheet.close();
+  actionCard.querySelector('[data-delete-vehicle]').click();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  sheetAction('use').classList.remove('is-loading');
+  if (actionSheet.open) actionSheet.close();
+});
