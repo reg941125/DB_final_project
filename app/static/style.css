@@ -317,6 +317,11 @@ dialog { pointer-events: auto; }
 .account-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s15); }
 .account-summary .dialog-title { margin: 0; overflow-wrap: anywhere; }
 .account-summary .dialog-message { font-size: var(--fs-subhead); }
+.account-switch { margin-top: var(--s3); }
+.account-switch .btn { width: 100%; gap: var(--s1); }
+.account-switch + .dialog-actions { margin-top: var(--s15); }
+.switch-role-form { display: contents; }
+.switch-role-form .btn { gap: 6px; }
 
 /* ==========================================================================
    Auth pages

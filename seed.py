@@ -1,6 +1,7 @@
 """Demo data. All demo accounts use password 'pass1234'.
 Passengers: alice@example.com, bob@example.com
 Drivers:    d1@example.com ... d4@example.com  (d4 is also a passenger)
+Both roles: carol@example.com
 """
 from werkzeug.security import generate_password_hash
 
@@ -25,6 +26,7 @@ def seed(url):
         ("李小華", "d2@example.com", "L-0002", "DEF-5678", "Honda", "Civic", "黑", 25.0150, 121.5345, "available"),
         ("張三", "d3@example.com", "L-0003", "GHI-9012", "Nissan", "Sentra", "銀", 25.0345, 121.5650, "available"),
         ("陳四", "d4@example.com", "L-0004", "JKL-3456", "Mazda", "3", "紅", 25.0480, 121.5175, "offline"),
+        ("Carol", "carol@example.com", "L-0005", "MNO-7890", "Ford", "Focus", "藍", 25.0330, 121.5430, "offline"),
     ]
     for name, email, lic, plate, brand, model, color, lat, lng, status in drivers:
         uid = user(name, email, "09220000" + lic[-2:])
@@ -33,7 +35,7 @@ def seed(url):
                       VALUES (%s,%s,%s,%s,%s,TRUE)""", (plate, uid, brand, model, color))
         db.execute("INSERT INTO driver_location(driver_id, latitude, longitude) VALUES (%s,%s,%s)",
                    (uid, lat, lng))
-        if name == "陳四":
+        if name in ("陳四", "Carol"):
             db.execute("INSERT INTO passenger(user_id) VALUES (%s)", (uid,))
     db.close()
 

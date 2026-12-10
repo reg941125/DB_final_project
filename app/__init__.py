@@ -174,6 +174,42 @@ def create_app(database_url=None):
             flash("帳號、密碼或身分錯誤", "error")
         return render_template("login.html", registered_email=session.pop("registered_email", ""))
 
+    ROLE_LABEL = {"passenger": "乘客", "driver": "司機"}
+
+    @app.context_processor
+    def role_switch():
+        role = session.get("role")
+        if "user_id" not in session or role not in ROLE_LABEL:
+            return {}
+        other = "driver" if role == "passenger" else "passenger"
+        has_other = dbm.get_db().execute(
+            f"SELECT 1 FROM {other} WHERE user_id=%s", (session["user_id"],)).fetchone()
+        return {"switch_role": other, "switch_role_label": ROLE_LABEL[other]} if has_other else {}
+
+    @app.route("/switch-role", methods=["POST"])
+    def switch_role():
+        role = session.get("role")
+        if "user_id" not in session or role not in ROLE_LABEL:
+            return redirect(url_for("login"))
+        db, uid = dbm.get_db(), session["user_id"]
+        other = "driver" if role == "passenger" else "passenger"
+        if not db.execute(f"SELECT 1 FROM {other} WHERE user_id=%s", (uid,)).fetchone():
+            flash(f"此帳號未註冊{ROLE_LABEL[other]}身分", "error")
+            return redirect(url_for(role))
+        if role == "passenger" and svc.active_request(db, uid):
+            flash("叫車或行程進行中，完成或取消後才能切換身分", "error")
+            return redirect(url_for(role))
+        if role == "driver":
+            status = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()["status"]
+            if status == "busy":
+                flash("行程進行中，完成後才能切換身分", "error")
+                return redirect(url_for(role))
+            if status == "available":
+                svc.set_driver_status(db, uid, "offline")
+        session["role"] = other
+        flash(f"已切換為{ROLE_LABEL[other]}身分", "ok")
+        return redirect(url_for(other))
+
     @app.route("/logout")
     def logout():
         session.clear()
