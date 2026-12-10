@@ -264,10 +264,12 @@ def create_app(database_url=None):
         counts.update(all=len(history), todo=sum(h["needs_rating"] for h in history))
         # Ratings drivers gave this passenger (type 'driver' = written by the driver)
         reviews = db.execute(
-            """SELECT g.*, u.name AS reviewer_name FROM rating g JOIN trip t USING(trip_id)
+            """SELECT g.*, t.request_id, u.name AS reviewer_name FROM rating g JOIN trip t USING(trip_id)
                JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=t.driver_id
                WHERE r.passenger_id=%s AND g.type='driver' ORDER BY g.created_at DESC""",
             (uid,)).fetchall()
+        for g in reviews:
+            g["url"] = url_for("passenger_history_detail", rid=g["request_id"], back="reviews")
         return render_template("passenger_history.html", groups=group_by_day(history, "request_time"),
                                counts=counts, reviews=reviews, summary=history_summary(history, reviews),
                                view="reviews" if request.args.get("view") == "reviews" else "trips")
@@ -429,6 +431,8 @@ def create_app(database_url=None):
                   "cancelled": sum(t["category"] == "cancelled" for t in history),
                   "todo": sum(t["needs_rating"] for t in history)}
         summary = history_summary(history, reviews)
+        for g in reviews:
+            g["url"] = url_for("driver_history_detail", tid=g["trip_id"], back="reviews")
         return render_template("driver_history.html", groups=group_by_day(history, "request_time"),
                                counts=counts, reviews=reviews, summary=summary, driver_status=me["status"],
                                view="reviews" if request.args.get("view") == "reviews" else "trips")

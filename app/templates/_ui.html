@@ -179,18 +179,18 @@
 {{ filter_chips(score_filters, '#review-list', '篩選評分', 'reviews', view == 'reviews') }}
 {% endmacro %}
 
-{#- reviews: rows with score, comment, created_at, reviewer_name -#}
+{#- reviews: rows with score, comment, created_at, reviewer_name, url (the trip's detail page) -#}
 {% macro review_list(reviews, empty_text) %}
 <div class="review-layout">
   <div class="review-list" id="review-list">
     {% for g in reviews %}
-      <article class="card review-card" data-category="{{ g.score }}">
+      <a class="card review-card" href="{{ g.url }}" data-category="{{ g.score }}">
         <div class="review-card-header">
           {{ stars(g.score) }}
           <span class="muted">{{ g.reviewer_name }} · <time datetime="{{ g.created_at.isoformat() }}">{{ g.created_at.strftime('%Y/%m/%d %H:%M') }}</time></span>
         </div>
         <p class="record-comment">{{ g.comment or '（無文字評論）' }}</p>
-      </article>
+      </a>
     {% else %}
       <p class="record-empty-state">{{ empty_text }}</p>
     {% endfor %}

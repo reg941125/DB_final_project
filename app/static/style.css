@@ -707,6 +707,11 @@ a.record-row:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
 .rating-bar { height: 6px; border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
 .rating-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--warning); }
 .review-card { padding: 18px 20px; }
+a.review-card { position: relative; display: block; padding-inline-end: 44px; color: inherit; text-decoration: none; transition: background var(--motion); }
+a.review-card::after { content: ""; position: absolute; top: 50%; right: 20px; width: 8px; height: 8px; border: solid var(--text-3); border-width: 1.6px 1.6px 0 0; transform: translateY(-50%) rotate(45deg); }
+@media (hover: hover) { a.review-card:hover { background: var(--fill-2); text-decoration: none; } }
+a.review-card:active { background: var(--fill-2); }
+a.review-card:focus-visible { outline-offset: 2px; }
 .review-card-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s1); }
 .review-card-header .icon { width: 16px; height: 16px; }
 .review-card p { margin: var(--s1) 0 0; overflow-wrap: anywhere; }
