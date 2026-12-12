@@ -39,6 +39,8 @@ Flask + PostgreSQL + Redis + MongoDB + H3 六邊形網格媒合。
 
 ## 執行
 
+在 Windows 上可參考[本機資料庫啟動指南](docs/local-databases.md)，依序啟動 PostgreSQL、Redis 和 MongoDB。
+
 本機需要 Python、PostgreSQL 和可連線的 Redis 伺服器。Windows 上可用 Docker Desktop（Linux containers）啟動 Redis。若已有 Redis，直接把 `.env` 的 `REDIS_URL` 指向既有服務即可。
 
 ```powershell
