@@ -132,6 +132,25 @@ Redis 提供派單和乘客地圖所需的最新座標。MongoDB 的 `booking_ev
 - `dispatch` 按叫車請求去重，統計曾搜到第二圈以上、曾成功媒合、媒合失敗和取消的請求數。已媒合後取消的一筆請求會同時計入成功與取消。
 - `location` 按司機回報網格統計回報次數、回報過的不同司機數。這反映回報過的位置分布。搜尋當下的可接單供給以 `candidate_count` 為準。
 
+## 資料分析、效能測試與備份
+
+```bash
+python analysis/generate_activity.py --sessions 600   # 經由實際派單邏輯產生叫車、派單、評價與行為事件
+python analytics_cli.py sync                          # 行為事件同步到 MongoDB
+python analysis/run_sql.py                            # 5 個 SQL 分析（analysis/sql/q1~q5）
+python analysis/run_mongo.py                          # 2 個 MongoDB 分析（區域查車漏斗、供需缺口）
+python analysis/benchmark.py                          # 行程紀錄查詢：加索引前後與改寫的執行時間
+```
+
+`benchmark.py` 在交易中建立或移除索引，量完即 `ROLLBACK`，不會改到資料表。
+
+備份檔在 `backup/`：`ride_hailing.sql`（純 SQL）與 `ride_hailing.dump`（`pg_restore` 用）是 PostgreSQL，`ride_hailing_analytics.archive.gz` 是 MongoDB。還原方式：
+
+```bash
+createdb ride_hailing && psql -d ride_hailing -f backup/ride_hailing.sql
+mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
+```
+
 ## 與 proposal 的差異
 - `USER` 是 Postgres 保留字，資料表命名為 `app_user`。
 - H3 cell id 為衍生屬性，不存入資料庫，查詢時由經緯度計算（`app/services.py`）。
@@ -144,10 +163,10 @@ Redis 提供派單和乘客地圖所需的最新座標。MongoDB 的 `booking_ev
 
 ### 必須補(規範明確要求)
 - [x] **NoSQL 資料庫**：MongoDB 保存乘客查車、派單搜尋結果及司機位置網格事件，提供區域分析。
-- [ ] **大量資料**：至少一張表上萬筆（建議行程相關表放到幾十萬 ~ 百萬筆），寫腳本產生接近真實的資料。
-- [ ] **索引效能比較**：用大量資料比較加索引前後、不同 SQL 寫法的執行時間（報告要寫）。
-- [ ] **資料庫備份檔**：匯出（`pg_dump`）並放上 GitHub。
-- [ ] **分析查詢**：報告需列 10 個功能的 SQL / NoSQL 指令，其中至少 5 個是分析用（至少 1 個用到 NoSQL）。
+- [x] **大量資料**：`seed_bulk.py` 產生 1 萬筆完單，`analysis/generate_activity.py` 經由實際派單邏輯補上派單與行為事件。
+- [x] **索引效能比較**：用大量資料比較加索引前後、不同 SQL 寫法的執行時間（報告要寫）。
+- [x] **資料庫備份檔**：匯出（`pg_dump`）並放上 GitHub。
+- [x] **分析查詢**：報告需列 10 個功能的 SQL / NoSQL 指令，其中至少 5 個是分析用（至少 1 個用到 NoSQL）。
 
 ### 建議補
 - [ ] **前後端分離**：目前多數頁面由後端直接產生 HTML，只有地圖相關走 `/api/*`；規範希望前後端透過 API 傳資料。

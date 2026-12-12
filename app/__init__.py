@@ -84,6 +84,7 @@ def create_app(database_url=None):
         dbm.ensure_trip_timeline(app.config["DATABASE_URL"])
         with dbm.connect(app.config["DATABASE_URL"]) as conn:
             conn.execute(analytics.OUTBOX_DDL)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_trip ON payment(trip_id, payment_id)")
 
     # ---------- helpers ----------
     def login_required(role):

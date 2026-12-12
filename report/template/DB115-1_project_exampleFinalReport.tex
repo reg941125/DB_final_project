@@ -1,0 +1,889 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper]{article} % 規範：最多二十面 A4 紙。
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{fullpage}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{multirow}
+\usepackage{float}       % 為了讓表格緊密
+\usepackage{adjustbox}   % 表格太寬時才縮小
+\usepackage{hyperref}    % 超連結
+
+% for Chinese
+\usepackage{fontspec}                    % 加這個就可以設定字體
+\usepackage[BoldFont, SlantFont]{xeCJK}  % 讓中英文字體分開設置
+\setCJKmainfont{新細明體}                  % 設定中文為系統上的字型，而英文不去更動，使用原 TeX 字型
+% \setCJKmainfont{mingliu0.ttc}          % 在 overleaf 用的新細明體
+\setCJKsansfont{新細明體}
+\setCJKmonofont{新細明體}
+\renewcommand{\baselinestretch}{1.15}
+
+\parskip=5pt
+\setlength{\emergencystretch}{3em} % 讓含有 \verb 的段落比較不會超出邊界
+\parindent=22pt
+
+\definecolor{emphOrange}{RGB}{247, 80, 0}
+\definecolor{stringGray}{RGB}{109, 109, 109}
+\definecolor{commentGreen}{RGB}{0, 96, 0}
+
+\lstset{
+  belowcaptionskip=0.5\baselineskip,
+  breaklines=true,
+  frame=L,
+  language=SQL,
+  showstringspaces=false,
+  basicstyle=\linespread{1.0}\ttfamily\footnotesize,
+  aboveskip=4pt,
+  belowskip=4pt,
+  keywordstyle=\bfseries\color{blue},
+  morekeywords={RETURNING, LATERAL, ILIKE, CONFLICT, NOTHING, FILTER, OVER, NTILE, COALESCE, RESTRICT, CASCADE, ROLLBACK, COMMIT, BEGIN, WITH, EXISTS},
+  commentstyle=\color{commentGreen},
+  stringstyle=\color{stringGray},
+  captionpos=b,
+}
+
+% "摘要", "表", "圖", "參考文獻"
+\renewcommand{\abstractname}{\bf 摘要}
+\renewcommand{\tablename}{表}
+\renewcommand{\figurename}{圖}
+\renewcommand{\lstlistingname}{程式碼}
+\renewcommand{\refname}{\bf 參考文獻}
+
+
+
+\begin{document}
+
+\begin{center}
+\textbf{\Large 資料庫管理（115-1） \\[5pt]
+期末專案完整報告範例} \\[10pt]
+第 0 組 \\ % 記得改成自己的組別編號
+授課團隊 \\ % 記得改成所有組員的學號與姓名
+2026 年 12 月 5 日 \\
+\href{https://github.com/sean50311/DB115-1_Project_Example}{GitHub 專案連結}、\href{https://www.youtube.com/watch?v=0tr6AFZj6-8}{展示影片連結}
+\footnote{展示影片的需求請以 NTU COOL 作業區的「期末專案任務敘述」為準。}
+\\
+% 各組記得替換成自己的 GitHub 專案連結及展示影片的 YouTube 連結
+\end{center}
+
+\section{系統分析}
+% 系統有哪些使用者、他們可以操作這個系統做些什麼
+
+作業寫不出來卻沒人可以一起討論？期中快到了卻沒人可以一起衝刺？如果你有這些困擾不用緊張，趕緊上 「I'm in」尋找你的最佳戰友！
+
+「I'm in」是一個提供給某大學學生發起讀書會的平台，主要目的是幫助該校學生在特定日期和時段內，透過租借教室、召開一次性讀書會，以解決修課時，若遇到課程問題需要及時媒合同學討論卻苦無方法的窘境。所謂的「一次性讀書會」是指每次讀書會都是獨立的活動，組成成員可以相同或不同，討論的課程內容也可以相同或不同，但每次討論都需要重新發起一個新的讀書會，每個讀書會的編號也都不同。換言之，本系統中的「讀書會」是一個活動而非組織。
+
+\subsection{系統的使用者}
+
+依照規範中的角色分類，「I'm in」的使用者分為兩種身分：
+\begin{itemize}
+\item \textbf{一般使用者（User）}：大學學生。可以瀏覽並加入其他人發起的讀書會，也可以自己發起讀書會並租借教室。
+\item \textbf{業務經營者（Admin）}：經營這個平台的人員，例如學校負責教室借用的行政人員。他們維護平台上供學生使用的資料（課程與教室），並可查詢任一使用者與讀書會的紀錄。Admin 也同時擁有 User 的所有功能。
+\end{itemize}
+資料分析師與系統管理員不會使用這個系統。資料分析師直接連到資料庫執行第 \ref{subsection:analysis} 節的分析查詢，再把結果提供給業務經營者參考。
+
+註冊、登入、登出、修改個人資料（姓名、email、密碼）這些一般系統都有的功能，本系統也都有，以下就不再贅述。
+
+\subsection{系統功能}
+\label{subsection:system functions}
+
+\subsubsection{關於讀書會的相關設定}
+
+系統以 24 小時制的整數表示教室的開放時段，目前設定為 8 到 21\footnote{實際可供預約時段的範圍在未來可能視情況調整。}，每一個時段為一小時，例如預約 13 表示可從下午一點使用到下午兩點。一場讀書會只能在一天、一間教室舉行，一次預約至多三個連續的時段。例如假設「共 101」教室在 2026/12/20 可預約的時段是 13、14、15、16、19，那麼讀書會可以預約 13–15 或 14–16，但不能預約 13–16（超過三個時段），也不能預約 16 和 19（不連續）。若決定預約 13、14、15，使用者需選擇日期 2026/12/20、開始時段 13 與時間長度 3。
+
+讀書會的參與人數上限至少為 2 人，且不能超過教室的容納人數。讀書會發起者本身不計入參與人數。
+
+\subsubsection{給 User 的功能}
+\begin{enumerate}
+\item \textbf{瀏覽可加入的讀書會}：列出尚未舉行、尚未額滿的讀書會，依舉辦時間排序並分頁顯示，可以用課程名稱篩選。
+\item \textbf{查看讀書會詳細資訊}：包含課程、發起者、日期時段、教室、目前人數，以及自己是否已經加入。
+\item \textbf{發起讀書會}：先以課程名稱搜尋並選擇課程，再選擇建築物、教室、日期、開始時段、時間長度與人數上限。選擇教室與日期後，畫面會即時標示該教室當天哪些時段已被借走。按下送出後，系統會在同一個交易中再次確認時段沒有被借走，才建立讀書會並登記教室借用。
+\item \textbf{加入讀書會}：若讀書會尚未舉行、尚未額滿，且使用者還沒加入，則加入成功。
+\item \textbf{退出讀書會}：退出尚未結束、已加入的讀書會。退出不會刪除參與紀錄，只會把狀態標示為「已退出」並記錄退出時間；之後也可以再次加入。
+\item \textbf{我的讀書會}：列出自己發起的讀書會，以及自己參加過（包含已退出）的讀書會。
+\item \textbf{查詢課程}：以課程名稱或授課教師查詢課程，並顯示每門課目前有幾場進行中的讀書會。
+\item \textbf{查詢教室借用狀況}：查詢某一天（可限定建築物）各教室已被借用的時段。
+\end{enumerate}
+
+\subsubsection{給 Admin 的功能}
+\begin{enumerate}
+\item \textbf{管理課程}：新增、修改、查詢、移除課程，以及上傳 CSV 檔批次匯入課程。批次匯入時，只要有任何一列資料不合法，整個檔案都不會被匯入。
+\item \textbf{管理教室}：新增、修改、查詢、移除教室。移除教室後，系統會告訴 Admin 還有幾場未來的讀書會借用這間教室，方便 Admin 通知發起者。
+\item \textbf{查詢與修改使用者}：輸入 User ID 查詢使用者的基本資料、發起過與參加過的讀書會，並可修改其資料。
+\item \textbf{查詢讀書會}：以課程名稱查詢所有狀態（進行中與已結束）的讀書會，並查看每場讀書會的參與者名單與加入、退出時間。
+\end{enumerate}
+
+課程與教室的「移除」都是把狀態改為 \verb|Removed|，而不是真的從資料庫刪除：已移除的課程與教室不能再被用來發起新的讀書會，但舊的讀書會與借用紀錄仍然完整保留。第 \ref{subsection:delete policy} 節會說明這樣設計的原因。
+
+\subsubsection{系統級指令}
+\label{subsubsection1:System-level Commands}
+\begin{enumerate}
+\item \textbf{更新讀書會狀態}：後端啟動時與之後每隔一小時，系統會把舉辦日期已經過去的讀書會狀態從進行中（\verb|Ongoing|）改為已結束（\verb|Finished|）。
+\item \textbf{記錄使用者行為}：使用者查詢課程、以課程篩選讀書會、查看讀書會詳細資訊時，系統會把這筆行為寫入 MongoDB，供第 \ref{subsection:analysis} 節的分析使用。
+\end{enumerate}
+
+
+
+\section{系統設計}
+
+\subsection{ER Diagram}
+
+圖 \ref{fig:erDiagram} 是「I'm in」的 ER Diagram。其中有四個實體（entity），分別是 \verb|USER|、\verb|STUDY_EVENT|、\verb|CLASSROOM|、\verb|COURSE|，以及四個關係（relationship），包括 \verb|HOLD|、\verb|PARTICIPATE|、\verb|BOOK|、\verb|STUDY_FOR|。
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\textwidth]{figures/er_diagram.png}
+\caption{「I'm in」的 ER Diagram}
+\label{fig:erDiagram}
+\end{figure}
+
+\verb|USER| 代表使用「I'm in」平台的任何人。註冊時系統會要求使用者提供名稱、信箱、密碼，註冊後便會產生一個專屬於該使用者的代號，並將他的身分設定為 User。經過後臺手動設定，可以為特定使用者再加上 Admin 身分，因此 \verb|Role| 是多值屬性。
+
+\verb|STUDY_EVENT| 代表讀書會。一位使用者可以發起（\verb|HOLD|）多場讀書會，也可以參加（\verb|PARTICIPATE|）多場讀書會。參加時，系統會記錄使用者加入的時間（\verb|Join_time|）。\verb|PARTICIPATE| 上另有 \verb|Status| 與 \verb|Leave_time| 兩個屬性：使用者退出讀書會時，系統不會刪除這段參加關係，而是把 \verb|Status| 從 \verb|Joined| 改為 \verb|Left|，並記錄退出時間。這樣業務經營者仍然可以看到誰曾經加入、又在什麼時候退出。
+
+一場讀書會會借用（\verb|BOOK|）一間教室（\verb|CLASSROOM|）在某一天的一到三個時段，因此 \verb|Event_period| 是 \verb|BOOK| 上的多值屬性；一間教室則可以被多場讀書會借用。一場讀書會只討論一門課程（\verb|STUDY_FOR|），一門課程可以有多場讀書會。
+
+\verb|COURSE| 與 \verb|CLASSROOM| 各有一個 \verb|Status| 屬性，值為 \verb|Active| 或 \verb|Removed|，用來表示這門課程或這間教室是否已被業務經營者移除。
+
+
+
+\subsection{Relational Database Schema Diagram}
+\label{subsection:schema}
+
+圖 \ref{fig:erDiagram} 的 ER Diagram 可以轉換成圖 \ref{fig:schemaDiagram} 的 Database Schema Diagram，一共有七個關聯（relation），分別是 \verb|USER|、\verb|USER_ROLE|、\verb|STUDY_EVENT|、\verb|STUDY_EVENT_PERIOD|、\verb|PARTICIPATION|、\verb|COURSE|、\verb|CLASSROOM|。圖中的箭頭表示外部鍵（Foreign key，FK），實線與虛線分別代表刪除被參考的資料時，參考它的資料會被禁止刪除（RESTRICT）或一併刪除（CASCADE）。
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\textwidth]{figures/schema_diagram.png}
+\caption{「I'm in」的 Relational Database Schema Diagram}
+\label{fig:schemaDiagram}
+\end{figure}
+
+\verb|USER| 的主鍵（Primary key，PK）是 \verb|User_id|，由資料庫自動遞增產生；其他資料表的 ID 欄位也都以這種方式產生，以下不再贅述。多值屬性 \verb|Role| 獨立成 \verb|USER_ROLE| 關聯，以 \verb|User_id| 和 \verb|Role| 為複合主鍵，\verb|User_id| 同時是參考 \verb|USER| 的外部鍵。
+
+\verb|STUDY_EVENT| 的主鍵是 \verb|Event_id|，外部鍵包括參考 \verb|USER| 的 \verb|Owner_id| 與參考 \verb|COURSE| 的 \verb|Course_id|。\verb|BOOK| 關係與它的多值屬性 \verb|Event_period| 則成為 \verb|STUDY_EVENT_PERIOD| 關聯，每一筆代表「某讀書會借用某教室在某天的某個時段」，以 \verb|Event_id| 和 \verb|Event_period| 為複合主鍵。
+
+依照一般的轉換方式，\verb|Classroom_id| 與 \verb|Event_date| 應該放在 \verb|STUDY_EVENT| 中，因為一場讀書會只有一個日期與一間教室。但系統最常做的查詢之一是「某教室某天哪些時段已被借用」，因此我們把這兩個欄位移到 \verb|STUDY_EVENT_PERIOD|，讓這類查詢只需要讀一張資料表，不需要 JOIN。這樣做的代價是違反第二正規式，我們會在第 \ref{subsection:normalization} 節討論。這個設計也讓我們能直接在 \verb|STUDY_EVENT_PERIOD| 上建立 \verb|UNIQUE (Classroom_id, Event_date, Event_period)| 限制，從資料庫層級保證同一間教室的同一個時段不會被借給兩場讀書會（見第 \ref{subsection:concurrency} 節）。
+
+\verb|PARTICIPATION| 由多對多的 \verb|PARTICIPATE| 關係轉換而來，以參考 \verb|USER| 與 \verb|STUDY_EVENT| 的兩個外部鍵組成複合主鍵。讀書會的發起者不算參與者，因此不會出現在 \verb|PARTICIPATION| 中。
+
+\subsubsection{刪除策略：status 欄位與 referential triggers}
+\label{subsection:delete policy}
+
+如果把所有外部鍵都設定為 \verb|ON DELETE CASCADE|，刪除課程或教室時也真的執行 \verb|DELETE|，就會造成嚴重的問題：只要 Admin 刪除一間教室，所有借用過這間教室的借用紀錄都會被一起刪除，使用者的「我的讀書會」紀錄也會因此缺漏。因此我們採用以下的設計：
+\begin{itemize}
+\item \textbf{課程與教室}：以 \verb|Status| 欄位表示是否已被移除。Admin 移除時只把狀態改為 \verb|Removed|，查詢可用的課程與教室時則加上 \verb|Status = 'Active'| 條件。
+\item \textbf{參與紀錄}：以 \verb|Status| 與 \verb|Leave_time| 欄位記錄退出，退出讀書會只會更新狀態。之後再次加入時，更新同一筆紀錄即可，不會違反主鍵限制。
+\item \textbf{讀書會}：以 \verb|Status| 欄位（\verb|Ongoing|／\verb|Finished|）表示是否已結束，系統不提供刪除讀書會的功能。
+\item \textbf{外部鍵}：參考 \verb|USER|、\verb|COURSE|、\verb|CLASSROOM| 與 \verb|PARTICIPATION.Event_id| 的外部鍵都設定為 \verb|ON DELETE RESTRICT|，也就是只要還有資料參考它，資料庫就會拒絕刪除。即使有人直接在資料庫中下 \verb|DELETE|，也不會連帶刪除大量紀錄。
+\item \textbf{仍保留 CASCADE 的外部鍵}：\verb|USER_ROLE.User_id| 與 \verb|STUDY_EVENT_PERIOD.Event_id|。這兩張表的資料離開它們參考的使用者或讀書會就沒有意義，屬於「主資料的一部分」，因此主資料被刪除時一併刪除是合理的。
+\end{itemize}
+
+\subsection{Data Dictionary}
+\label{subsection:Data Dictionary}
+
+「I'm in」的七個資料表的欄位資訊依序呈現在表 \ref{tab:user} 到表 \ref{tab:classroom}。
+所有外部鍵的 On Update 都設定為 Cascade。
+
+% USER
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        User\_id & 使用者代號 & bigint & PK & Not Null & AUTO\_INCREMENT \\
+        User\_name & 使用者名稱 & varchar (50) & ~ & Not Null & ~ \\
+        Password & 使用者密碼 & varchar (15) & ~ & Not Null & ~ \\
+        Email & 使用者信箱 & varchar (50) & ~ & Not Null, Unique & ~ \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 USER 的欄位資訊}
+    \label{tab:user}
+\end{table}
+
+% USER_ROLE
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        User\_id & 使用者代號 & bigint & PK, FK: USER(User\_id) & Not Null & \\
+        Role & 使用者權限 & varchar (10) & PK & Not Null & \{User, Admin\} \\
+    \midrule
+        Referential triggers & ~ & On Delete & On Update & ~ \\
+    \midrule
+        \multicolumn{2}{l}{User\_id: USER(User\_id)} & Cascade & Cascade \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 USER\_ROLE 的欄位資訊}
+\end{table}
+
+% STUDY_EVENT
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        Event\_id & 讀書會代號 & bigint & PK & Not Null & AUTO\_INCREMENT \\
+        Owner\_id & 發起者代號 & bigint & FK: USER(User\_id) & Not Null & \\
+        Course\_id & 課程代號 & bigint & FK: COURSE(Course\_id) & Not Null & \\
+        User\_max & 參與人數上限 & int & ~ & Not Null & ~ \\
+        Content & 讀書會內容 & varchar (100) & ~ & ~ & ~ \\
+        Status & 讀書會狀態 & varchar (10) & ~ & Not Null & \{Ongoing, Finished\} \\
+    \midrule
+        Referential triggers & ~ & On Delete & On Update & ~ \\
+    \midrule
+        \multicolumn{2}{l}{Owner\_id: USER(User\_id)} & Restrict & Cascade \\
+        \multicolumn{2}{l}{Course\_id: COURSE(Course\_id)} & Restrict & Cascade \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 STUDY\_EVENT 的欄位資訊}
+\end{table}
+
+% STUDY_EVENT_PERIOD
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        Event\_id & 讀書會代號 & bigint & PK, FK: STUDY\_EVENT(Event\_id) & Not Null & \\
+        Classroom\_id & 教室代號 & bigint & FK: CLASSROOM(Classroom\_id) & Not Null & \\
+        Event\_date & 讀書會舉辦的日期 & date & & Not Null & ~ \\
+        Event\_period & 讀書會舉辦的時段 & int & PK & Not Null & 8--21 \\
+    \midrule
+        \multicolumn{6}{l}{Unique (Classroom\_id, Event\_date, Event\_period)} \\
+    \midrule
+        Referential triggers & ~ & On Delete & On Update & ~ \\
+    \midrule
+        \multicolumn{2}{l}{Event\_id: STUDY\_EVENT(Event\_id)} & Cascade & Cascade \\
+        \multicolumn{2}{l}{Classroom\_id: CLASSROOM(Classroom\_id)} & Restrict & Cascade \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 STUDY\_EVENT\_PERIOD 的欄位資訊}
+\end{table}
+
+% PARTICIPATION
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        User\_id & 使用者代號 & bigint & PK, FK: USER(User\_id) & Not Null & \\
+        Event\_id & 讀書會代號 & bigint & PK, FK: STUDY\_EVENT(Event\_id) & Not Null & \\
+        Join\_time & 最近一次加入的時間 & timestamp & ~ & ~ & \\
+        Status & 參與狀態 & varchar (10) & ~ & Not Null, Default 'Joined' & \{Joined, Left\} \\
+        Leave\_time & 退出時間 & timestamp & ~ & ~ & \\
+    \midrule
+        Referential triggers & ~ & On Delete & On Update & ~ \\
+    \midrule
+        \multicolumn{2}{l}{User\_id: USER(User\_id)} & Restrict & Cascade \\
+        \multicolumn{2}{l}{Event\_id: STUDY\_EVENT(Event\_id)} & Restrict & Cascade \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 PARTICIPATION 的欄位資訊}
+\end{table}
+
+% COURSE
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        Course\_id & 課程代號 & bigint & PK & Not Null & AUTO\_INCREMENT \\
+        Course\_name & 課程名稱 & varchar (50) & ~ & Not Null & ~ \\
+        Instructor\_name & 授課教師姓名 & varchar (50) & ~ & Not Null & ~ \\
+        Department\_name & 開設對象 & varchar (20) & ~ & ~ & ~ \\
+        Lecture\_time & 課程時間 & varchar (20) & ~ & Not Null & ~ \\
+        Status & 課程狀態 & varchar (10) & ~ & Not Null, Default 'Active' & \{Active, Removed\} \\
+    \bottomrule
+    \end{tabular}}
+     \caption{資料表 COURSE 的欄位資訊}
+\end{table}
+
+% CLASSROOM
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{llllll}
+    \toprule
+        Column Name & Meaning & Data Type & Key & Constraint & Domain \\
+    \midrule
+        Classroom\_id & 教室代號 & bigint & PK & Not Null & AUTO\_INCREMENT \\
+        Building\_name & 教室所在建物名稱 & varchar (30) & ~ & Not Null & ~ \\
+        Floor\_number & 教室所在樓層 & int & ~ & ~ & ~ \\
+        Room\_name & 教室名稱 & varchar (20) & ~ & Not Null & ~ \\
+        Capacity\_size & 教室容納人數上限 & int & ~ & Not Null & ~ \\
+        Status & 教室狀態 & varchar (10) & ~ & Not Null, Default 'Active' & \{Active, Removed\} \\
+    \bottomrule
+    \end{tabular}}
+    \caption{資料表 CLASSROOM 的欄位資訊}
+     \label{tab:classroom}
+\end{table}
+
+
+
+\subsection{正規化分析}
+\label{subsection:normalization}
+
+在 1NF 方面，如果每個關聯的屬性都是 simple 且 single-valued，則滿足 1NF。在第 \ref{subsection:schema} 節中，我們把多值屬性 \verb|Role| 及 \verb|Event_period| 獨立成 \verb|USER_ROLE| 與 \verb|STUDY_EVENT_PERIOD| 兩個關聯，因此所有關聯都滿足 1NF。
+
+在 2NF 方面，要求所有非鍵屬性（non-prime attribute）都完全功能相依（fully functional dependency）於每一個候選鍵（candidate key）。\verb|STUDY_EVENT_PERIOD| 的主鍵是 \{\verb|Event_id|, \verb|Event_period|\}，但因為一場讀書會只在一天、一間教室舉行，所以存在 \{\verb|Event_id|\} $\rightarrow$ \{\verb|Classroom_id|, \verb|Event_date|\} 這個部分功能相依，違反 2NF。這是第 \ref{subsection:schema} 節為了查詢效能做的取捨。違反 2NF 的風險是同一場讀書會的幾筆時段資料可能被寫成不同的日期或教室，因此我們讓所有新增借用都透過資料庫函式 \verb|Create_Study_Group()| 一次寫入，確保同一場讀書會的每個時段都使用相同的日期與教室；系統也不提供修改借用紀錄的功能。
+
+用來表示狀態的欄位也都不影響正規化：\verb|PARTICIPATION| 的 \verb|Status| 與 \verb|Leave_time| 描述的是「某使用者參加某讀書會」這段關係，完全相依於整個主鍵 \{\verb|User_id|, \verb|Event_id|\}；\verb|COURSE| 與 \verb|CLASSROOM| 的 \verb|Status| 則只相依於各自的主鍵。
+
+在 3NF 與 BCNF 方面，檢視其餘的關聯，所有功能相依的左方都是超級鍵（superkey），沒有遞移相依（transitive dependency），因此除了 \verb|STUDY_EVENT_PERIOD| 以外的關聯都滿足 BCNF。最後，除了 \verb|USER_ROLE| 與 \verb|STUDY_EVENT_PERIOD| 這兩個為了處理多值屬性而建立的關聯以外，其他關聯都不存在非平凡的多值相依（multi-valued dependency），而這兩個關聯的多值相依的左方都是超級鍵，因此除了 \verb|STUDY_EVENT_PERIOD| 以外，所有關聯也都滿足 4NF。
+
+
+
+\subsection{前端設計}
+
+前端是一個單頁網站。使用者打開網站後，會先看到登入與註冊的畫面；登入後，畫面上方是功能分頁，每個分頁對應第 \ref{subsection:system functions} 節的一項功能，例如「讀書會列表」、「發起讀書會」、「我的讀書會」、「查詢課程」、「教室借用狀況」、「個人資料」。具有 Admin 身分的使用者會多看到「管理」底下的課程、教室、使用者、讀書會四個分頁。後端也會在每個 Admin 專用的 API 中再檢查一次身分，所以就算有人自行修改前端，也無法使用 Admin 的功能。
+
+操作失敗時（例如教室時段已被借走、讀書會已額滿），畫面下方會顯示後端回傳的中文錯誤訊息。
+
+\subsection{前後端整合}
+
+系統的架構如圖 \ref{fig:architecture} 所示，遵循 client-server 架構：
+\begin{itemize}
+\item \textbf{使用者端}只有瀏覽器中執行的 \verb|index.html|、\verb|app.js|、\verb|style.css|。前端只負責顯示畫面，所有資料都透過 \verb|fetch()| 呼叫後端的 REST API 取得，前端不會直接連線資料庫。
+\item \textbf{伺服器端}包含 Flask 後端、PostgreSQL 與 MongoDB。後端以多執行緒模式執行，每個 HTTP 請求在獨立的執行緒中處理；每個請求會從連線池借用一條自己的資料庫連線，因此多個前端可以同時連到同一個後端。
+\item \textbf{資料交換}：前端以 HTTP 傳送 JSON 給後端，後端執行 SQL 後回傳 JSON。例如加入讀書會是 \verb|POST /api/events/290/join|，成功時回傳 \verb|{"ok": true}|；讀書會已額滿時回傳 HTTP 409 與 \verb|{"error": "此讀書會已額滿。"}|。
+\item \textbf{登入狀態}：登入成功後，後端產生一個隨機 token，記錄它對應的使用者與是否為 Admin，並回傳給前端。前端把 token 存在瀏覽器分頁的 \verb|sessionStorage|，之後每個請求都在 \verb|Authorization| 標頭附上這個 token。因為每個分頁各自保存 token，同一個瀏覽器的兩個分頁可以分別登入不同的使用者，方便展示多個前端同時操作。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/architecture.png}
+\caption{「I'm in」的系統架構}
+\label{fig:architecture}
+\end{figure}
+
+表 \ref{tab:api} 列出主要的 API。
+
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{lll}
+    \toprule
+        方法 & 路徑 & 說明 \\
+    \midrule
+        POST & \texttt{/api/signup}、\texttt{/api/login}、\texttt{/api/logout} & 註冊、登入、登出 \\
+        GET, PATCH & \texttt{/api/me} & 查看、修改個人資料 \\
+        GET & \texttt{/api/me/history} & 我發起與參加的讀書會 \\
+        GET & \texttt{/api/events?course=\&page=} & 可加入的讀書會（分頁） \\
+        GET, POST & \texttt{/api/events/<id>}、\texttt{/api/events} & 讀書會詳細資訊、發起讀書會 \\
+        POST & \texttt{/api/events/<id>/join}、\texttt{/leave} & 加入、退出讀書會 \\
+        GET & \texttt{/api/courses}、\texttt{/api/reservations?date=} & 查詢課程、教室借用狀況 \\
+        GET, POST, PATCH, DELETE & \texttt{/api/admin/courses}、\texttt{/api/admin/classrooms} & Admin：課程與教室管理 \\
+        POST & \texttt{/api/admin/courses/upload} & Admin：CSV 批次匯入課程 \\
+        GET, PATCH & \texttt{/api/admin/users/<id>} & Admin：查詢、修改使用者 \\
+        GET & \texttt{/api/admin/events}、\texttt{.../<id>/participants} & Admin：查詢讀書會與參與者 \\
+    \bottomrule
+    \end{tabular}}
+    \caption{主要的 API}
+    \label{tab:api}
+\end{table}
+
+\subsection{NoSQL 資料庫}
+
+我們把使用者的行為紀錄存在 MongoDB 的 \verb|user_actions| collection。這類資料適合 NoSQL 資料庫的原因如下：
+\begin{itemize}
+\item 數量遠多於交易資料，而且只會新增、不會修改，也不需要和讀書會、參與紀錄一起做交易管理。
+\item 不同的行為需要記錄的欄位不同。例如搜尋課程要記錄關鍵字與搜尋結果，查看讀書會則要記錄讀書會與課程代號。若存在關聯式資料庫中，要嘛為每種行為開一張表，要嘛一張表有許多空值欄位；MongoDB 的文件則可以各自只存需要的欄位，之後新增其他種類的行為也不需要修改 schema。
+\item 主要用途是分析（依關鍵字、時間彙總），不會被使用者的功能即時查詢。
+\end{itemize}
+
+每一筆行為是一份文件，以下是一筆「搜尋課程」和一筆「查看讀書會」的例子：
+\begin{lstlisting}[language={}, caption={MongoDB 中的行為紀錄}, label={lst:mongodoc}]
+{ "user_id": 10043837, "action": "search_course", "keyword": "資料庫",
+  "instructor": null, "result_count": 5,
+  "course_ids": [96248, 68869, 85737, 98410, 14766],
+  "ts": ISODate("2026-12-01T10:30:24") }
+{ "user_id": 10043837, "action": "view_event", "event_id": 290,
+  "course_id": 68869, "ts": ISODate("2026-12-01T10:31:02") }
+\end{lstlisting}
+
+\verb|action| 有 \verb|search_course|（查詢課程）、\verb|search_event|（以課程名稱篩選讀書會）、\verb|view_event|（查看讀書會詳細資訊）三種。我們在 \verb|{action: 1, ts: -1}| 與 \verb|{course_id: 1}| 上建立索引，加速依行為種類與時間範圍篩選的分析。寫入行為紀錄失敗時，後端只會印出警告，不會讓使用者的操作失敗，因為行為紀錄不是系統運作必要的資料。
+
+
+
+\section{系統實作}
+
+\subsection{資料庫建置方式及資料來源說明}
+
+表 \ref{tab:data} 列出各資料表的資料量與來源。\verb|COURSE| 與 \verb|CLASSROOM| 是以爬蟲從臺大課程網收集的真實資料。部分教室缺乏樓層資訊、部分課程（例如通識課、體育課）缺乏開設對象，因此這兩個欄位允許空值。
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{lrl}
+    \toprule
+        資料表 / Collection & 資料筆數 & 來源 \\
+    \midrule
+        \verb|USER| & 4,000 & 隨機生成 \\
+        \verb|USER_ROLE| & 4,010 & 每位使用者都有 User 身分，其中 10 位另有 Admin 身分 \\
+        \verb|COURSE| & 5,799 & 臺大課程網 \\
+        \verb|CLASSROOM| & 902 & 臺大課程網 \\
+        \verb|STUDY_EVENT| & 300,000 & 隨機生成 \\
+        \verb|STUDY_EVENT_PERIOD| & 788,845 & 隨機生成 \\
+        \verb|PARTICIPATION| & 874,705 & 隨機生成 \\
+    \midrule
+        MongoDB \verb|user_actions| & 70,099 & 隨機生成（模擬使用者行為） \\
+    \bottomrule
+    \end{tabular}
+    \caption{各資料表的資料量}
+    \label{tab:data}
+\end{table}
+
+使用者、讀書會、借用時段與參與紀錄是隨機生成的：我們先生成 4,000 位使用者，再讓他們隨機發起讀書會（隨機挑選課程、教室、日期與 1 到 3 個連續時段，時段重疊的資料會被捨棄），最後讓使用者隨機加入讀書會。所有日期分布在 115 學年度（2026 年 9 月到 2027 年 6 月）。
+
+MongoDB 的行為紀錄由 \verb|scripts/seed_mongo_logs.py| 生成，共 42,403 筆搜尋課程、7,600 筆搜尋讀書會、20,096 筆查看讀書會的紀錄。為了讓資料接近真實情況，課程被搜尋的熱門程度呈長尾分布（少數課程被大量搜尋），使用時間集中在晚上，期中考與期末考前的使用量也比較高。
+
+\subsection{重要功能及對應的 SQL 指令}
+
+本節列出第 \ref{subsection:system functions} 節中最常被使用的功能所執行的 SQL（或 NoSQL）指令。為了方便閱讀，參數都已代入範例值；實際程式中使用參數化查詢（\verb|%s|）傳入使用者輸入的值，以避免 SQL injection。第 \ref{subsection:analysis} 節則列出資料分析師執行的分析功能。
+
+\subsubsection{給 User 的功能}
+\label{subsubsection:user sql}
+\begin{enumerate}
+\item % 1
+\textbf{瀏覽可加入的讀書會}：查詢條件為「讀書會狀態為 \verb|Ongoing|、舉辦日期在今天以後、目前參與人數小於人數上限」，依舉辦日期與時段排序，每頁 20 筆。我們多取一筆（\verb|LIMIT 21|）來判斷是否還有下一頁。由於一場讀書會在 \verb|STUDY_EVENT_PERIOD| 中有一到三筆資料，我們用 \verb|NOT EXISTS| 只取每場讀書會的第一個時段，這個寫法的效能考量見第 \ref{subsection:performance} 節。
+\begin{lstlisting}[caption={瀏覽可加入的讀書會}, label={lst:list}]
+SELECT se.event_id, c.course_name, c.instructor_name, se.content,
+       se.user_max, p.event_date, p.event_period AS start_period,
+       r.building_name, r.room_name, j.joined
+FROM "STUDY_EVENT_PERIOD" p
+JOIN "STUDY_EVENT" se ON se.event_id = p.event_id AND se.status = 'Ongoing'
+JOIN "COURSE" c ON c.course_id = se.course_id
+JOIN "CLASSROOM" r ON r.classroom_id = p.classroom_id
+CROSS JOIN LATERAL (
+    SELECT count(*) AS joined FROM "PARTICIPATION" pa
+    WHERE pa.event_id = se.event_id AND pa.status = 'Joined') j
+WHERE p.event_date >= current_date
+  AND NOT EXISTS (SELECT 1 FROM "STUDY_EVENT_PERIOD" q     -- 只取第一個時段
+                  WHERE q.event_id = p.event_id
+                    AND q.event_period < p.event_period)
+  AND j.joined < se.user_max
+ORDER BY p.event_date, p.event_period, se.event_id
+LIMIT 21 OFFSET 0;
+\end{lstlisting}
+
+\item % 2
+\textbf{發起讀書會}：假設情境為「使用者 10043837 想為課程『資料庫管理』（\verb|Course_id| 68869）發起一場讀書會，內容為『準備期末考』、人數上限 10 人，借用教室『共 101』（\verb|Classroom_id| 0）在 2026-12-20 的 13、14、15 三個時段」。後端會在同一個交易中執行以下指令：先鎖住教室這一列（併行控制的原因見第 \ref{subsection:concurrency} 節），確認教室與課程都還在使用中、時段沒有被借走，最後呼叫 \verb|Create_Study_Group()| 新增一筆 \verb|STUDY_EVENT| 與三筆 \verb|STUDY_EVENT_PERIOD|。任何一步失敗都會 \verb|ROLLBACK|。
+\begin{lstlisting}[caption={發起讀書會}, label={lst:create}]
+BEGIN;
+SELECT capacity_size FROM "CLASSROOM"
+WHERE classroom_id = 0 AND status = 'Active'
+FOR UPDATE;                          -- 鎖住這間教室，直到交易結束
+SELECT 1 FROM "COURSE" WHERE course_id = 68869 AND status = 'Active';
+SELECT event_period FROM "STUDY_EVENT_PERIOD"   -- 有回傳任何一列就拒絕
+WHERE classroom_id = 0 AND event_date = '2026-12-20'
+  AND event_period BETWEEN 13 AND 15;
+SELECT create_study_group('準備期末考', 10, 68869, 10043837,
+                          '2026-12-20', 13, 3, 0);
+COMMIT;
+\end{lstlisting}
+其中 \verb|Create_Study_Group()| 是我們寫在資料庫中的函式（\verb|db/helper.sql|），它先新增一筆 \verb|STUDY_EVENT| 並取得新的 \verb|Event_id|，再以迴圈為每個時段新增一筆 \verb|STUDY_EVENT_PERIOD|。
+
+\item % 3
+\textbf{加入讀書會}：假設情境為「使用者 10043837 想加入讀書會 290」。後端在同一個交易中先鎖住這場讀書會，再依序確認它尚未舉行、使用者還沒加入、人數還沒額滿，最後新增參與紀錄。如果使用者以前加入後又退出，\verb|PARTICIPATION| 中已經有一筆狀態為 \verb|Left| 的紀錄，此時 \verb|ON CONFLICT| 子句會把它改回 \verb|Joined|。
+\begin{lstlisting}[caption={加入讀書會}, label={lst:join}]
+BEGIN;
+SELECT user_max FROM "STUDY_EVENT"
+WHERE event_id = 290 AND status = 'Ongoing'
+FOR UPDATE;                          -- 鎖住這場讀書會，直到交易結束
+SELECT min(event_date) FROM "STUDY_EVENT_PERIOD" WHERE event_id = 290;
+SELECT status FROM "PARTICIPATION" WHERE user_id = 10043837 AND event_id = 290;
+SELECT count(*) FROM "PARTICIPATION"            -- 須小於 user_max
+WHERE event_id = 290 AND status = 'Joined';
+INSERT INTO "PARTICIPATION" (user_id, event_id, join_time, status)
+VALUES (10043837, 290, now(), 'Joined')
+ON CONFLICT (user_id, event_id)
+DO UPDATE SET status = 'Joined', join_time = now(), leave_time = NULL;
+COMMIT;
+\end{lstlisting}
+
+\item % 4
+\textbf{退出讀書會}：同樣的使用者想退出讀書會 290。系統不刪除參與紀錄，而是把狀態改為 \verb|Left| 並記錄退出時間。已結束的讀書會不能退出，因此條件中也檢查讀書會的狀態。
+\begin{lstlisting}[caption={退出讀書會}]
+UPDATE "PARTICIPATION" pa
+SET status = 'Left', leave_time = now()
+FROM "STUDY_EVENT" se
+WHERE pa.event_id = se.event_id
+  AND pa.user_id = 10043837 AND pa.event_id = 290
+  AND pa.status = 'Joined' AND se.status = 'Ongoing';
+\end{lstlisting}
+
+\item % 5
+\textbf{查詢我參加過的讀書會}：列出使用者 10043837 參加過的所有讀書會（包含已退出的），以及每場讀書會的日期、時段與教室。一場讀書會的日期、開始與結束時段由 \verb|LATERAL| 子查詢從 \verb|STUDY_EVENT_PERIOD| 彙總而來。「我發起的讀書會」的查詢與此類似，只是把條件換成 \verb|se.owner_id = 10043837|，這裡就不重複列出。
+\begin{lstlisting}[caption={查詢我參加過的讀書會}]
+SELECT se.event_id, c.course_name, se.content, se.status,
+       p.event_date, p.start_period, p.end_period,
+       r.building_name, r.room_name,
+       my.status AS my_status, my.join_time, my.leave_time
+FROM "STUDY_EVENT" se
+JOIN "PARTICIPATION" my ON my.event_id = se.event_id
+JOIN "COURSE" c ON c.course_id = se.course_id
+LEFT JOIN LATERAL (
+    SELECT min(event_date) AS event_date, min(event_period) AS start_period,
+           max(event_period) AS end_period, min(classroom_id) AS classroom_id
+    FROM "STUDY_EVENT_PERIOD" WHERE event_id = se.event_id) p ON true
+LEFT JOIN "CLASSROOM" r ON r.classroom_id = p.classroom_id
+WHERE my.user_id = 10043837
+ORDER BY p.event_date DESC;
+\end{lstlisting}
+
+\end{enumerate}
+
+\subsubsection{給 Admin 的功能}
+\begin{enumerate}
+\item % 1
+\textbf{移除課程}：Admin 想移除課程 68869。系統只把課程狀態改為 \verb|Removed|；之後「查詢課程」與「發起讀書會」都只會使用 \verb|status = 'Active'| 的課程，但這門課過去的讀書會仍然保留。如果有人改用 \verb|DELETE|，因為 \verb|STUDY_EVENT.Course_id| 的外部鍵是 \verb|RESTRICT|，資料庫會拒絕刪除還有讀書會的課程。
+\begin{lstlisting}[caption={移除課程}]
+UPDATE "COURSE" SET status = 'Removed'
+WHERE course_id = 68869 AND status = 'Active';
+\end{lstlisting}
+
+\item % 2
+\textbf{移除教室}：Admin 想移除教室 0。除了把狀態改為 \verb|Removed|，系統也在同一個交易中計算還有幾場未來的讀書會借用這間教室，並顯示給 Admin。
+\begin{lstlisting}[caption={移除教室}]
+BEGIN;
+UPDATE "CLASSROOM" SET status = 'Removed'
+WHERE classroom_id = 0 AND status = 'Active';
+SELECT count(DISTINCT event_id) FROM "STUDY_EVENT_PERIOD"
+WHERE classroom_id = 0 AND event_date >= current_date;
+COMMIT;
+\end{lstlisting}
+
+\end{enumerate}
+
+\subsubsection{系統級指令}
+\begin{enumerate}
+\item \textbf{更新讀書會狀態}：把最後一個時段的日期已經過去、但狀態仍是 \verb|Ongoing| 的讀書會改為 \verb|Finished|。這段 SQL 包在資料庫函式 \verb|finish_past_events()| 中，後端每小時呼叫一次。
+\begin{lstlisting}[caption={更新讀書會狀態}]
+UPDATE "STUDY_EVENT" se
+SET status = 'Finished'
+FROM (SELECT event_id, max(event_date) AS last_date
+      FROM "STUDY_EVENT_PERIOD" GROUP BY event_id) p
+WHERE p.event_id = se.event_id
+  AND se.status = 'Ongoing'
+  AND p.last_date < current_date;
+\end{lstlisting}
+
+\item \textbf{記錄使用者行為}：使用者查詢課程、篩選讀書會或查看讀書會時，後端執行 \verb|db.user_actions.insertOne(...)|，在 MongoDB 中新增一份如程式碼 \ref{lst:mongodoc} 的文件。
+\end{enumerate}
+
+
+
+\subsection{資料分析功能}
+\label{subsection:analysis}
+
+以下是資料分析師直接對資料庫執行的分析，前五個使用 PostgreSQL，後兩個使用 MongoDB。完整的指令放在 GitHub 專案的 \verb|analysis/| 資料夾中。執行結果都是在 2026 年 12 月 3 日以第 3.1 節的資料執行所得；由於讀書會資料是隨機生成的，部分分析結果的差異不大，我們在各分析中也會說明如果是真實資料，這些結果可以如何幫助營運決策。
+
+\begin{enumerate}
+\item % Q1
+\textbf{各建築物的教室使用率}：計算 115 學年度中，每棟建築物所有教室的可借用時段（教室數 $\times$ 天數 $\times$ 14 個時段）有多少比例被借用。使用率很低的建築物可以考慮不再開放借用，使用率很高的則可以考慮開放更多教室。
+\begin{lstlisting}[caption={各建築物的教室使用率}]
+WITH span AS (SELECT DATE '2026-09-01' AS d_from, DATE '2027-06-30' AS d_to),
+booked AS (
+    SELECT r.building_name, count(*) AS booked_slots
+    FROM "STUDY_EVENT_PERIOD" p
+    JOIN "CLASSROOM" r ON r.classroom_id = p.classroom_id
+    CROSS JOIN span
+    WHERE p.event_date BETWEEN span.d_from AND span.d_to
+    GROUP BY r.building_name),
+capacity AS (
+    SELECT building_name, count(*) AS rooms,
+           count(*) * ((SELECT d_to - d_from + 1 FROM span) * 14) AS total_slots
+    FROM "CLASSROOM" WHERE status = 'Active'
+    GROUP BY building_name)
+SELECT c.building_name, c.rooms, coalesce(b.booked_slots, 0) AS booked_slots,
+       round(100.0 * coalesce(b.booked_slots, 0) / c.total_slots, 2) AS utilisation_pct
+FROM capacity c LEFT JOIN booked b ON b.building_name = c.building_name
+ORDER BY utilisation_pct DESC;
+\end{lstlisting}
+結果顯示 16 棟建築物的使用率都介於 20.15\%（新生教學館）到 20.86\%（文學院）之間。這是因為生成資料時，教室是被平均隨機挑選的；如果是真實資料，這個分析就能找出特別冷門或特別熱門的建築物。
+
+\item % Q2
+\textbf{最熱門的 20 門課程}：計算每門課程的讀書會場數、參與過的不重複人數，以及平均每場的參與人數。業務經營者可以據此找出學生最需要互相討論的課程，例如邀請這些課程的助教到讀書會協助。
+\begin{lstlisting}[caption={最熱門的 20 門課程}]
+SELECT c.course_name, c.instructor_name,
+       count(DISTINCT se.event_id) AS events,
+       count(DISTINCT pa.user_id)  AS distinct_participants,
+       round(count(pa.user_id)::numeric / count(DISTINCT se.event_id), 2)
+           AS avg_people_per_event
+FROM "STUDY_EVENT" se
+JOIN "COURSE" c ON c.course_id = se.course_id
+LEFT JOIN "PARTICIPATION" pa
+       ON pa.event_id = se.event_id AND pa.status = 'Joined'
+GROUP BY c.course_id, c.course_name, c.instructor_name
+ORDER BY events DESC, distinct_participants DESC
+LIMIT 20;
+\end{lstlisting}
+讀書會最多的課程是劉嚞睿老師的「專題討論」（79 場、228 位不重複的參與者），其次是「儀器分析概論」與「工程數學（一）」（各 78 場）。
+
+\item % Q3
+\textbf{各開課系所的讀書會參與率}：參與率定義為參與人數除以人數上限，只計算已結束的讀書會，並排除讀書會少於 200 場的系所。參與率低或空無一人的讀書會比例高的系所，可能是人數上限設得太高，或需要加強宣傳。
+\begin{lstlisting}[caption={各開課系所的讀書會參與率}]
+WITH ev AS (
+    SELECT se.event_id, se.user_max,
+           coalesce(c.department_name, '(General education)') AS department,
+           (SELECT count(*) FROM "PARTICIPATION" pa
+            WHERE pa.event_id = se.event_id AND pa.status = 'Joined') AS joined
+    FROM "STUDY_EVENT" se
+    JOIN "COURSE" c ON c.course_id = se.course_id
+    WHERE se.status = 'Finished')
+SELECT department, count(*) AS finished_events,
+       round(avg(joined::numeric / user_max) * 100, 1) AS avg_fill_pct,
+       round(100.0 * count(*) FILTER (WHERE joined = 0) / count(*), 1)
+           AS empty_event_pct,
+       round(100.0 * count(*) FILTER (WHERE joined >= user_max) / count(*), 1)
+           AS full_event_pct
+FROM ev
+GROUP BY department
+HAVING count(*) >= 200
+ORDER BY avg_fill_pct
+LIMIT 15;
+\end{lstlisting}
+參與率最低的是翻譯碩士學程（平均 29.1\%，且 47.7\% 的讀書會沒有任何人參加），其次是資訊管理所（30.5\%）與環工所（31.1\%）。
+
+\item % Q4
+\textbf{各星期與時段的借用量}：統計每個時段（列）在星期一到星期日（欄）的借用數，找出學生最常讀書的時間，以決定哪些時段需要開放更多教室。
+\begin{lstlisting}[caption={各星期與時段的借用量}]
+SELECT event_period AS period,
+       count(*) FILTER (WHERE extract(isodow FROM event_date) = 1) AS mon,
+       count(*) FILTER (WHERE extract(isodow FROM event_date) = 2) AS tue,
+       -- ……星期三到星期六省略……
+       count(*) FILTER (WHERE extract(isodow FROM event_date) = 7) AS sun,
+       count(*) AS total
+FROM "STUDY_EVENT_PERIOD"
+GROUP BY event_period
+ORDER BY event_period;
+\end{lstlisting}
+借用量在 11 到 18 時最高（每個時段約 7 萬筆），8 時與 20、21 時明顯較少（21 時只有 8,990 筆）；星期之間的差異則很小。
+
+\item % Q5
+\textbf{使用者活躍度分析}：依每位使用者參加讀書會的次數把使用者分為四組，計算每組的參加次數佔全部的比例，以及平均發起幾場讀書會。這可以看出平台是否過度依賴少數非常活躍的使用者，以及最不活躍的一群使用者有多少人需要被重新吸引。
+\begin{lstlisting}[caption={使用者活躍度分析}]
+WITH joins AS (SELECT user_id, count(*) AS joins FROM "PARTICIPATION"
+               WHERE status = 'Joined' GROUP BY user_id),
+     held  AS (SELECT owner_id AS user_id, count(*) AS held FROM "STUDY_EVENT"
+               GROUP BY owner_id),
+per_user AS (
+    SELECT u.user_id, coalesce(j.joins, 0) AS joins, coalesce(h.held, 0) AS held,
+           ntile(4) OVER (ORDER BY coalesce(j.joins, 0) DESC) AS quartile
+    FROM "USER" u
+    LEFT JOIN joins j ON j.user_id = u.user_id
+    LEFT JOIN held  h ON h.user_id = u.user_id)
+SELECT quartile, count(*) AS users, min(joins), max(joins),
+       round(avg(joins), 1) AS avg_joins,
+       round(100.0 * sum(joins) / sum(sum(joins)) OVER (), 1) AS pct_of_all_joins,
+       round(avg(held), 1) AS avg_events_held
+FROM per_user
+GROUP BY quartile ORDER BY quartile;
+\end{lstlisting}
+最活躍的 25\% 使用者（參加 229 到 273 次）貢獻了 27.2\% 的參加次數，最不活躍的 25\%（169 到 208 次）則貢獻 22.8\%，各組平均都發起約 75 場讀書會。可見在生成的資料中，參與相當平均，平台並沒有依賴少數使用者。
+
+\item % N1
+\textbf{未被滿足的需求（MongoDB ＋ PostgreSQL）}：先在 MongoDB 中統計最近 30 天被搜尋最多次的 50 個關鍵字，再到 PostgreSQL 查詢每個關鍵字目前有幾場進行中的讀書會，最後依「每場讀書會對應的搜尋次數」排序。比值高代表很多人在找這門課的讀書會，但讀書會很少，業務經營者可以針對這些課程宣傳或邀請助教發起讀書會。
+\begin{lstlisting}[language={}, caption={未被滿足的需求：MongoDB 的部分}]
+db.user_actions.aggregate([
+  { $match: { action: { $in: ["search_course", "search_event"] },
+              keyword: { $ne: null },
+              ts: { $gte: ISODate("2026-11-03") } } },   // 最近 30 天
+  { $group: { _id: "$keyword", searches: { $sum: 1 },
+              users: { $addToSet: "$user_id" } } },
+  { $project: { keyword: "$_id", searches: 1,
+                distinct_users: { $size: "$users" } } },
+  { $sort: { searches: -1 } },
+  { $limit: 50 } ])
+\end{lstlisting}
+\begin{lstlisting}[caption={未被滿足的需求：PostgreSQL 的部分（對每個關鍵字執行）}]
+SELECT count(*) FROM "STUDY_EVENT" se
+JOIN "COURSE" c ON c.course_id = se.course_id
+WHERE c.course_name ILIKE '%法醫昆蟲學%' AND se.status = 'Ongoing';
+\end{lstlisting}
+結果最需要關注的是「法醫昆蟲學」：最近 30 天有 871 位使用者搜尋了 1,362 次，但只有 34 場進行中的讀書會，平均每場讀書會對應約 39 次搜尋；其次是「數據分析與流形學習」（約 19 次）。另外，結果中出現了「生態檢核與」這種不完整的關鍵字，因為使用者可能只輸入了課程名稱的一部分。若要更準確，可以改用搜尋結果中的 \verb|course_ids| 來彙總，而不是用關鍵字。
+
+\item % N2
+\textbf{使用者的上線時間（MongoDB）}：統計最近 30 天每個星期幾、每個小時的行為數量，了解使用者什麼時候最常使用平台，可以作為安排系統維護時間或推播通知的參考。
+\begin{lstlisting}[language={}, caption={使用者的上線時間}]
+db.user_actions.aggregate([
+  { $match: { ts: { $gte: ISODate("2026-11-03") } } },
+  { $group: { _id: { dow:  { $isoDayOfWeek: "$ts" },
+                     hour: { $hour: "$ts" } },
+              n: { $sum: 1 } } } ])
+\end{lstlisting}
+使用量在每天 19 到 24 時最高（星期三有 1,925 筆），0 到 8 時最低；星期三與星期四的使用量最高，週末則約只有平日的一半。因此系統維護適合安排在週末的清晨。
+\end{enumerate}
+
+
+
+\subsection{SQL 指令效能優化與索引建立分析}
+\label{subsection:performance}
+
+表 \ref{tab:indexes} 列出資料庫中除了主鍵與 Unique 限制以外的索引。
+
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{lll}
+    \toprule
+        索引 & 欄位 & 用途 \\
+    \midrule
+        \texttt{idx\_study\_event\_status} & \texttt{STUDY\_EVENT(status)} & 篩選進行中的讀書會 \\
+        \texttt{idx\_event\_date\_classroom} & \texttt{STUDY\_EVENT\_PERIOD(event\_date, classroom\_id)} & 依日期查詢借用紀錄 \\
+        \texttt{idx\_participation\_event\_joined} & \texttt{PARTICIPATION(event\_id)} \texttt{WHERE status = 'Joined'} & 計算讀書會目前人數 \\
+        \texttt{idx\_study\_event\_course} & \texttt{STUDY\_EVENT(course\_id)} & 依課程查詢讀書會 \\
+    \bottomrule
+    \end{tabular}}
+    \caption{主鍵與 Unique 限制以外的索引}
+    \label{tab:indexes}
+\end{table}
+
+以下的測量都在一台筆記型電腦上以 PostgreSQL 16 執行，每種寫法連續執行五次（資料已在快取中），取平均執行時間。測量用的 SQL 放在 GitHub 的 \verb|analysis/perf_list_events.sql|，可以用 \verb|EXPLAIN ANALYZE| 看到各寫法的執行計畫。
+
+\subsubsection{改寫「瀏覽可加入的讀書會」}
+
+「瀏覽可加入的讀書會」是所有使用者一登入就會看到的頁面，也是最常被執行、資料量最大的查詢：它需要從 78 萬筆借用時段中找出未來的讀書會，再到 87 萬筆參與紀錄中計算每場讀書會的人數。可加入的讀書會有十多萬場，若一次全部回傳，光是傳輸就要數十秒，因此我們以每頁 20 筆分頁顯示。
+
+最直覺的分頁寫法（寫法 A）是先在子查詢中用 \verb|GROUP BY event_id| 把每場讀書會的多筆時段彙總成一列（日期、開始與結束時段），再與 \verb|STUDY_EVENT| 等表 JOIN、篩選出未額滿的讀書會，最後 \verb|ORDER BY| 日期與時段並 \verb|LIMIT 20|。從執行計畫可以看到，資料庫必須先讀取所有未來的借用時段（約 55 萬筆）並彙總成約 20 萬場讀書會，再對這 20 萬場讀書會逐一計算人數，最後才能排序並取出 20 筆。也就是說，雖然我們只需要 20 筆，資料庫卻做了 20 萬筆的工作。
+
+寫法 B（程式碼 \ref{lst:list}）改為直接從 \verb|STUDY_EVENT_PERIOD| 取出每場讀書會的第一個時段（以 \verb|NOT EXISTS| 排除有更早時段的資料列），並以 \verb|event_date, event_period| 排序。由於 \verb|idx_event_date_classroom| 已經依日期排序，資料庫可以沿著索引從今天開始往後讀，每讀到一場讀書會就檢查它是否可加入，湊滿 20 筆就停止，不需要處理所有未來的讀書會。
+
+\begin{table}[H]
+    \centering
+    \small\adjustbox{max width=\columnwidth}{
+    \begin{tabular}{lrrrrrr}
+    \toprule
+        寫法 & 第 1 次 & 第 2 次 & 第 3 次 & 第 4 次 & 第 5 次 & 平均 \\
+    \midrule
+        A：先 GROUP BY & 342.4 & 296.6 & 286.9 & 293.2 & 291.0 & 302.0 \\
+        B：沿著日期索引讀取 & 10.1 & 11.6 & 10.9 & 9.8 & 9.5 & 10.4 \\
+        B，但移除 \texttt{idx\_event\_date\_classroom} & 107.6 & 110.7 & 111.4 & 111.5 & 114.3 & 111.1 \\
+        B，但移除 \texttt{idx\_participation\_event\_joined} & \multicolumn{6}{c}{超過 60 秒仍未完成} \\
+    \bottomrule
+    \end{tabular}}
+    \caption{「瀏覽可加入的讀書會」的執行時間（毫秒）}
+    \label{tab:perf}
+\end{table}
+
+結果如表 \ref{tab:perf}：改寫後平均執行時間從 302.0 毫秒降到 10.4 毫秒，約快 29 倍。為了確認這是索引的效果，我們也在交易中暫時移除索引後測量（PostgreSQL 的 DDL 可以 \verb|ROLLBACK|，所以測完索引就會恢復）：
+\begin{itemize}
+\item 移除 \verb|idx_event_date_classroom| 後，資料庫無法依日期順序讀取，必須先讀出所有未來的時段再排序，執行時間增加到約 111 毫秒。
+\item 移除 \verb|idx_participation_event_joined| 後，每檢查一場讀書會的人數都要掃描整張 87 萬筆的 \verb|PARTICIPATION|，查詢超過 60 秒仍未完成。
+\end{itemize}
+
+\subsubsection{部分索引 idx\_participation\_event\_joined}
+
+「計算某場讀書會目前的人數」在瀏覽讀書會、查看讀書會詳細資訊、加入讀書會時都會執行。\verb|PARTICIPATION| 的主鍵是 (\verb|User_id|, \verb|Event_id|)，以 \verb|User_id| 開頭，無法用來依 \verb|Event_id| 查詢。因此我們新增以下索引：
+\begin{lstlisting}[caption={建立部分索引}]
+CREATE INDEX idx_participation_event_joined
+    ON "PARTICIPATION" (event_id) WHERE status = 'Joined';
+\end{lstlisting}
+這是一個部分索引（partial index），只包含狀態為 \verb|Joined| 的資料列。因為計算人數時只關心目前仍在讀書會中的人，已退出的紀錄不需要放進索引，可以讓索引更小。單獨執行一次「計算讀書會 123456 的人數」，沒有這個索引時資料庫要平行掃描整張表，需要 20.7 毫秒；有了索引後只需要 0.02 毫秒。
+
+\subsubsection{改寫「使用者活躍度分析」}
+
+第 \ref{subsection:analysis} 節的使用者活躍度分析，最初的寫法是在 \verb|SELECT| 子句中放兩個相關子查詢（correlated subquery），對 4,000 位使用者逐一計算他參加（\verb|PARTICIPATION.user_id = u.user_id|）與發起（\verb|STUDY_EVENT.owner_id = u.user_id|）讀書會的次數。由於 \verb|STUDY_EVENT.owner_id| 上沒有索引，第二個子查詢每執行一次都要掃描整張 30 萬筆的 \verb|STUDY_EVENT|，總共掃描 4,000 次，執行時間約 32 秒。改為先用 \verb|GROUP BY| 把兩張表各彙總一次、再與 \verb|USER| 合併（程式碼中 Q5 的 \verb|joins| 與 \verb|held| 兩個 CTE）後，每張表只需讀取一次，執行時間降到約 0.06 秒。這個例子也說明，在還沒想到要建索引之前，先檢查查詢的寫法是否讓資料庫重複做了大量相同的工作，常常就能得到很大的改善。
+
+
+
+\subsection{交易管理}
+\label{subsection:transaction}
+
+後端使用 \verb|psycopg2| 連線 PostgreSQL。我們在 \verb|backend/db.py| 中寫了一個 \verb|transaction()| 函式，讓每段需要一起成功或一起失敗的資料庫操作都包在一個 \verb|with transaction()| 區塊中：
+\begin{lstlisting}[language=Python, caption={backend/db.py 的 transaction()}]
+@contextmanager
+def transaction():
+    conn = _pool.getconn()          # 從連線池借一條自己的連線
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            yield cur
+        conn.commit()               # 區塊正常結束：COMMIT
+    except Exception:
+        conn.rollback()             # 區塊中發生任何錯誤：ROLLBACK
+        raise
+    finally:
+        _pool.putconn(conn)         # 歸還連線
+\end{lstlisting}
+
+系統中需要交易管理的地方包括：
+\begin{itemize}
+\item \textbf{註冊}：新增 \verb|USER| 與 \verb|USER_ROLE| 兩筆資料。若第二筆失敗，第一筆也會撤回，不會出現沒有身分、無法登入的使用者。
+\item \textbf{發起讀書會}：新增一筆 \verb|STUDY_EVENT| 與一到三筆 \verb|STUDY_EVENT_PERIOD|。若其中一個時段已被借走，整場讀書會都不會被建立，不會出現只借到部分時段的讀書會。
+\item \textbf{加入讀書會}與\textbf{移除教室}：讀取（檢查人數、計算受影響的讀書會）與寫入必須在同一個交易中，才能保證寫入時所依據的資料沒有被其他人改變（見第 \ref{subsection:concurrency} 節）。
+\item \textbf{CSV 批次匯入課程}：整個檔案的所有 \verb|INSERT| 都在同一個交易中執行。只要任何一列不合法（例如缺少課程名稱、欄位過長），後端會回報是第幾行出錯，並 \verb|ROLLBACK| 整個交易，一筆課程都不會被匯入，Admin 修正檔案後可以直接重新上傳整個檔案，不用擔心重複匯入。
+\end{itemize}
+
+交易是以資料庫連線為單位，如果後端讓所有使用者共用同一條連線，某位使用者 \verb|rollback()| 時，會連其他人尚未 commit 的操作也一起撤回。因此我們使用連線池（\verb|ThreadedConnectionPool|），每個請求使用自己的連線，交易之間不會互相干擾。
+
+\subsection{併行控制}
+\label{subsection:concurrency}
+
+依照規範，系統必須能讓多個前端同時連到同一個後端。當多位使用者同時修改同一份資料時，就需要併行控制。我們找出兩個需要處理的情境。
+
+\textbf{情境一：重複借用教室。}使用者 A 與 B 同時想借同一間教室的同一個時段。如果沒有併行控制，可能發生以下的順序：A 檢查時段沒被借走、B 也檢查時段沒被借走、A 新增借用、B 也新增借用，結果同一個時段被借給兩場讀書會。
+
+\textbf{情境二：讀書會超額報名。}某讀書會只剩一個名額，A 與 B 同時加入。兩人都先算出目前人數小於上限，然後都新增了參與紀錄，結果人數超過上限。這是典型的 lost update 問題。
+
+兩個情境的共同點是「先讀取、檢查，再寫入」，而檢查到寫入之間資料被別人改變了。我們的做法是在檢查之前，先用 \verb|SELECT ... FOR UPDATE| 對「大家都會用到的那一列」加上列鎖（row lock）：
+\begin{itemize}
+\item 發起讀書會時，鎖住要借用的那間教室在 \verb|CLASSROOM| 中的資料列（程式碼 \ref{lst:create}）。
+\item 加入讀書會時，鎖住那場讀書會在 \verb|STUDY_EVENT| 中的資料列（程式碼 \ref{lst:join}）。
+\end{itemize}
+列鎖會一直持有到交易 \verb|COMMIT| 或 \verb|ROLLBACK| 為止。第二個想鎖同一列的交易會停在 \verb|FOR UPDATE| 等待，直到第一個交易結束後才繼續執行，此時它檢查到的已經是第一個交易寫入後的資料。以情境一為例，執行順序如表 \ref{tab:lock}。
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{cll}
+    \toprule
+        時間 & 使用者 A 的交易 & 使用者 B 的交易 \\
+    \midrule
+        1 & 對教室執行 \verb|FOR UPDATE|，取得鎖 & \\
+        2 & & 對同一間教室執行 \verb|FOR UPDATE|，等待 \\
+        3 & 檢查時段：沒有被借走 & （等待中） \\
+        4 & 新增讀書會與借用時段 & （等待中） \\
+        5 & \verb|COMMIT|，釋放鎖 & 取得鎖 \\
+        6 & & 檢查時段：已被 A 借走 \\
+        7 & & \verb|ROLLBACK|，回傳「此教室的第 13 節已被借用。」 \\
+    \bottomrule
+    \end{tabular}
+    \caption{兩位使用者同時借用同一間教室時的執行順序}
+    \label{tab:lock}
+\end{table}
+
+這個做法有幾個優點：鎖的範圍很小，只鎖一間教室或一場讀書會，操作其他教室或讀書會的使用者完全不受影響；鎖只在使用者按下送出後的交易中持有，通常只有幾毫秒；鎖由資料庫管理，交易結束時一定會被釋放。相較之下，若在後端程式中用 Python 的 \verb|threading.Lock| 加鎖，只要某個錯誤路徑忘了釋放鎖，之後所有借用請求都會卡住，而且這種鎖只在同一個後端程式中有效。
+
+除了列鎖，我們也在資料庫中加上 \verb|UNIQUE (Classroom_id, Event_date, Event_period)| 限制，作為最後一道防線：即使未來有新的程式忘了先鎖教室，資料庫也會拒絕重複的借用，後端捕捉到這個錯誤後，會回傳「此教室的這個時段剛被其他人借走了」。
+
+\textbf{驗證。}我們寫了 \verb|scripts/concurrency_demo.py|，以多個執行緒模擬多位使用者在同一瞬間送出請求：10 位使用者同時借用同一間教室的同一個時段，結果只有 1 位成功，其餘 9 位收到 HTTP 409；10 位使用者同時加入只剩 1 個名額的讀書會，同樣只有 1 位成功；在這些衝突之後，新的借用請求仍能正常完成，代表沒有殘留的鎖。展示時，也可以設定環境變數 \verb|DEMO_TX_DELAY=5| 讓每個交易在取得鎖後暫停 5 秒，再於兩個瀏覽器分頁同時借用同一個時段，就能看到第二個分頁等第一個分頁完成後才收到失敗訊息。
+
+
+
+\section{分工資訊}
+
+這部分就不提供同學們示範，請參照期末專案任務敘述文件「報告中應簡明清楚地描述每一位組員負責專案中的哪些項目。」的要求自行撰寫。
+
+\section{專案心得}
+
+這部分同樣不提供同學們示範，請參照期末專案任務敘述文件「每個組員都應個別寫下一段簡單的心得感想，去描述自己在專案中學到的東西、體驗到的困難，以及其他任何想說的話。」的要求自行撰寫。
+
+\end{document}

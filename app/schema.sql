@@ -119,6 +119,8 @@ CREATE TABLE rating (
 CREATE INDEX idx_request_passenger ON ride_request(passenger_id, status);
 CREATE INDEX idx_dispatch_driver   ON dispatch_notification(driver_id, response_status);
 CREATE INDEX idx_trip_driver       ON trip(driver_id, status);
+-- history pages look up each trip's latest payment (see analysis/benchmark.py)
+CREATE INDEX idx_payment_trip      ON payment(trip_id, payment_id);
 CREATE UNIQUE INDEX idx_vehicle_one_in_use ON vehicle(driver_id) WHERE is_in_use;
 
 -- Committed behavior events awaiting MongoDB delivery.

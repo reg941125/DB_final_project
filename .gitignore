@@ -4,3 +4,10 @@ __pycache__/
 .venv/
 .env
 .DS_Store
+
+# LaTeX build artifacts
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.synctex.gz
