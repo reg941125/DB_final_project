@@ -154,7 +154,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>window.PAGE = {{ {
   'loc': ([loc.latitude|float, loc.longitude|float] if loc else none), 'gps_active': me.status != 'offline',
-  'offers': offers_js, 'trip': trip_js}|tojson }};</script>
+  'location_ttl': location_ttl, 'offers': offers_js, 'trip': trip_js}|tojson }};</script>
 <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 <script src="{{ url_for('static', filename='js/driver.js') }}"></script>
 {% endblock %}

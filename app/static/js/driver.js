@@ -123,24 +123,46 @@
     }
     let lastAttempt = 0;
     let sending = false;
+    let refreshing = false;
     let gpsFixIsCurrent = false;
-    navigator.geolocation.watchPosition(async position => {
+    const refreshInterval = Math.min(20000, P.location_ttl * 500);
+    const uploadInterval = Math.min(8000, refreshInterval);
+
+    async function reportPosition(point) {
       gpsFixIsCurrent = true;
-      const point = [position.coords.latitude, position.coords.longitude];
       const isFirstLocation = !me;
       placeMe(point);
       if (isFirstLocation && !P.trip && !P.offers.length) centerOn(point);
-      if (sending || Date.now() - lastAttempt < 8000) return;
+      if (sending || Date.now() - lastAttempt < uploadInterval) return;
       sending = true;
       lastAttempt = Date.now();
       const synced = await sendLocation(point);
       if (synced && gpsFixIsCurrent) setGpsState('定位正常', '位置持續更新中', 'available');
       sending = false;
-    }, error => {
+    }
+
+    function onPositionError(error) {
       gpsFixIsCurrent = false;
       lastAttempt = 0;
       showGpsError(error);
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    }
+
+    navigator.geolocation.watchPosition(position => {
+      reportPosition([position.coords.latitude, position.coords.longitude]);
+    }, onPositionError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+
+    // A stationary driver's watch may be quiet. Request a fresh fix before the stored location expires.
+    setInterval(async () => {
+      if (sending || refreshing || Date.now() - lastAttempt < refreshInterval) return;
+      refreshing = true;
+      try {
+        await reportPosition(await getPosition());
+      } catch (error) {
+        onPositionError(error);
+      } finally {
+        refreshing = false;
+      }
+    }, refreshInterval);
   }
 
   // ---------- offers & current trip on the map ----------

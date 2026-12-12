@@ -38,7 +38,11 @@
     L.polyline([P.mapData.pickup, P.mapData.dest], { color: mapColor('blue'), weight: 4, opacity: .6, dashArray: '8 8' }).addTo(map);
     let drv = null;
     const setDriver = ll => {
-      if (!ll) return;
+      if (!ll) {
+        if (drv) drv.remove();
+        drv = null;
+        return;
+      }
       if (!drv) drv = L.marker(ll, { icon: carIcon(true), zIndexOffset: 800 }).addTo(map).bindTooltip('您的司機', { permanent: true, direction: 'top' });
       else drv.setLatLng(ll);
     };

@@ -38,6 +38,7 @@ CREATE TABLE vehicle (
     deleted_at    TIMESTAMP(0)
 );
 
+-- Legacy table retained for existing PostgreSQL data. Live positions are stored in Redis.
 CREATE TABLE driver_location (
     driver_id  INTEGER PRIMARY KEY
         REFERENCES driver(user_id) ON DELETE CASCADE ON UPDATE CASCADE,

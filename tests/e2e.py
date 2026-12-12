@@ -1,10 +1,10 @@
-"""End-to-end check against the real Postgres DB (resets demo data first)."""
+"""End-to-end check against PostgreSQL and Redis (resets demo data first)."""
 import re
 from app import create_app, db as dbm
-from seed import seed
+from seed import reset_demo
 
 app = create_app()
-dbm.init_db(app.config["DATABASE_URL"]); seed(app.config["DATABASE_URL"])
+reset_demo(app)
 q = lambda sql, *a: dbm.connect(app.config["DATABASE_URL"]).execute(sql, a).fetchall()
 
 def client(email, role):

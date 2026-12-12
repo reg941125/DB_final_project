@@ -8,7 +8,15 @@ from werkzeug.security import generate_password_hash
 from app import db as dbm
 
 
-def seed(url):
+def reset_demo(app):
+    url = app.config["DATABASE_URL"]
+    locations = app.extensions["driver_locations"]
+    locations.clear()
+    dbm.init_db(url)
+    seed(url, locations)
+
+
+def seed(url, locations):
     db = dbm.connect(url)
     pw = generate_password_hash("pass1234")
 
@@ -33,8 +41,7 @@ def seed(url):
         db.execute("INSERT INTO driver(user_id, license_no, status) VALUES (%s,%s,%s)", (uid, lic, status))
         db.execute("""INSERT INTO vehicle(license_plate,driver_id,brand,model,color,is_in_use)
                       VALUES (%s,%s,%s,%s,%s,TRUE)""", (plate, uid, brand, model, color))
-        db.execute("INSERT INTO driver_location(driver_id, latitude, longitude) VALUES (%s,%s,%s)",
-                   (uid, lat, lng))
+        locations.set(uid, lat, lng)
         if name in ("陳四", "Carol"):
             db.execute("INSERT INTO passenger(user_id) VALUES (%s)", (uid,))
     db.close()
@@ -42,7 +49,5 @@ def seed(url):
 
 if __name__ == "__main__":
     from app import create_app
-    a = create_app()
-    dbm.init_db(a.config["DATABASE_URL"])
-    seed(a.config["DATABASE_URL"])
+    reset_demo(create_app())
     print("seeded demo data")

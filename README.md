@@ -1,6 +1,6 @@
 # 叫車系統 (DB Final Project, Group 20)
 
-依 proposal 實作的初版：Flask + PostgreSQL + H3 六邊形網格媒合。
+Flask + PostgreSQL + Redis + MongoDB + H3 六邊形網格媒合。
 
 ## 功能
 ### 乘客（一般使用者）
@@ -16,6 +16,7 @@
 ### 司機（業務經營者）
 - 上線 / 結束接單；頂部固定顯示接單狀態、目前接單用車與定位狀態
 - 上線後以瀏覽器 GPS 持續回報位置
+- 最新位置存入 Redis，預設 60 秒自動過期。媒合會略過沒有有效位置的司機，乘客地圖會移除已過期的位置。
 - 接收叫車通知：顯示預估車資、上下車地點、乘客與評分及回應倒數（30 秒），可在地圖查看後接受 / 拒絕
 - 執行行程：依序更新狀態（前往上車點 → 已抵達 → 行程中 → 完成）
 - 車輛管理：新增、修改（廠牌 / 型號 / 顏色）、刪除車輛，切換接單用車（行程中不可切換）
@@ -37,12 +38,25 @@
 - 瀏覽器定位僅在 `localhost` / `127.0.0.1` 或 HTTPS 下可用
 
 ## 執行
+
+本機需要 Python、PostgreSQL 和可連線的 Redis 伺服器。Windows 上可用 Docker Desktop（Linux containers）啟動 Redis。若已有 Redis，直接把 `.env` 的 `REDIS_URL` 指向既有服務即可。
+
+```powershell
+docker run -d --name ride-hailing-redis -p 127.0.0.1:6379:6379 redis:8
+docker exec ride-hailing-redis redis-cli ping
+```
+
+看到 `PONG` 後，安裝 Python 依賴並啟動網站。日後容器停止時，執行 `docker start ride-hailing-redis` 即可。
+
 ```bash
 pip install -r requirements.txt
-cp .env.example .env        # 填入你的 Postgres 密碼(.env 已被 git 忽略)
-python run.py --reset       # 建立資料庫/資料表並匯入 demo 資料(只會 DROP 本專案的資料表)
+cp .env.example .env        # 首次設定時複製，再填入 PostgreSQL 密碼
 python run.py               # http://127.0.0.1:5000
 ```
+
+已有 `.env` 就沿用原檔。Redis 預設連線為 `redis://127.0.0.1:6379/0`，可在 `.env` 用 `REDIS_URL` 改連線，或用 `DRIVER_LOCATION_TTL_SECONDS` 調整有效秒數。升級後司機開啟司機首頁並允許定位，就會開始寫入 Redis。
+
+需要 demo 資料時，可在空白的展示資料庫執行 `python run.py --reset`。它會重建專案的 PostgreSQL 資料表、清除該資料庫對應的 Redis 定位，再匯入 demo 帳號。Demo 座標也會過期，試玩時請開著司機頁面並允許瀏覽器定位。
 > **macOS 注意**：5000 埠預設被「AirPlay 接收器」佔用，直接執行會出現 `Address already in use` 或瀏覽器回 403。擇一處理：
 > - 到「系統設定 → 一般 → AirDrop 與接力」關閉「AirPlay 接收器」，再照上面執行；或
 > - 改用其他埠號啟動：`flask --app "app:create_app" run --port 5001 --debug`，開 http://127.0.0.1:5001
@@ -58,6 +72,16 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 在已建好資料表的本機 PostgreSQL 執行 `python seed_bulk.py`。腳本使用 `.env` 設定的資料庫，一次新增 100 位展示乘客、10 位展示司機及其車輛，以及 10,000 筆已完成的叫車紀錄。每筆都有對應的行程、現金付款和雙方評價。原有資料會保留，重跑遇到既有展示帳號會停止，避免重複匯入。
 
 啟動網站請用 `python run.py`，以乘客身分登入 `bulk-passenger-001@example.com`（密碼 `bulk-demo-1234`），再開啟「歷史行程」。展示乘客帳號編號為 `001` 到 `100`，每人有 100 筆行程。要保留資料時，請避免使用會重建資料表的 `--reset`。
+
+### 模擬司機移動
+
+啟動 PostgreSQL 和 Redis，並先用 `python run.py` 初始化資料表。模擬腳本可在另一個終端機執行。
+
+```powershell
+python simulate_drivers.py --drivers 30 --duration 180 --interval 3
+```
+
+這會讓 30 位模擬司機在台大與台北 101 周邊沿固定路線移動，持續 180 秒、每 3 秒回報一次。可在乘客頁面點「查看附近司機」確認。腳本會建立專用的模擬帳號和車輛，重跑時沿用。寄給模擬司機的派單會依原有倒數逾時。跑完或按 Ctrl+C 時，模擬司機會下線，Redis 的最後一筆座標則依 TTL 到期。模擬更新只寫最新座標。
 
 ## MongoDB 行為分析
 
@@ -80,14 +104,15 @@ python analytics_cli.py report
 flowchart LR
     P[乘客主動查看附近司機] --> A[Flask]
     D[司機回報位置] --> A
-    A --> S[(PostgreSQL 即時位置與叫車交易)]
+    A --> L[(Redis 最新司機位置)]
+    A --> S[(PostgreSQL 叫車交易)]
     A --> O[(PostgreSQL analytics_outbox)]
     O --> W[analytics_cli.py sync]
     W --> M[(MongoDB booking_events)]
     M --> R[區域搜尋漏斗、擴圈與司機分布]
 ```
 
-PostgreSQL 的 `driver_location` 提供派單所需的最新座標。MongoDB 的 `booking_events` 保存歷史行為，以 H3 網格聚合搜尋需求、派單結果和司機活動。一筆只查車的互動也有獨立的 UUID，乘客真的叫車時，才把該 UUID 記作 `search_id`，以串到 SQL 的 `request_id`。搜尋事件有候選數，派單事件有搜尋半徑或媒合結果，位置事件有司機 ID 和 H3 網格。單一 collection 可以保存這些事件各自的欄位，並直接在 MongoDB 用 aggregation 統計。這是交易資料與分析資料的分工，未測量 PostgreSQL 與 MongoDB 的效能差異。
+Redis 提供派單和乘客地圖所需的最新座標。MongoDB 的 `booking_events` 保存歷史行為，以 H3 網格聚合搜尋需求、派單結果和司機活動。一筆只查車的互動也有獨立的 UUID，乘客真的叫車時，才把該 UUID 記作 `search_id`，以串到 SQL 的 `request_id`。搜尋事件有候選數，派單事件有搜尋半徑或媒合結果，位置事件有司機 ID 和 H3 網格。單一 collection 可以保存這些事件各自的欄位，並直接在 MongoDB 用 aggregation 統計。
 
 | 事件 | 文件欄位及關聯 |
 |---|---|
@@ -97,7 +122,7 @@ PostgreSQL 的 `driver_location` 提供派單所需的最新座標。MongoDB 的
 | `matched`、`request_unavailable`、`request_cancelled` | `request_id`、`pickup_h3`。成功事件另帶 `driver_id` 和 `trip_id` |
 | `driver_location_reported` | `driver_id` 對應 `driver.user_id`，`driver_h3` 保存回報時所在網格 |
 
-所有文件都有 `occurred_at` 和 `schema_version: 1`。SQL 業務寫入和事件佇列使用同一筆交易。同步在 MongoDB 用 UUID 做 upsert，再將 SQL 的 outbox 標記為已送達。概念 ER 圖仍可沿用現有業務關係，實體 SQL schema 加上技術表 `analytics_outbox`，跨庫 ID 關聯另畫。
+所有文件都有 `occurred_at` 和 `schema_version: 1`。叫車等 SQL 業務寫入和事件佇列使用同一筆交易。司機位置先寫入 Redis，再將 H3 網格事件寫入 PostgreSQL 的 `analytics_outbox`。同步在 MongoDB 用 UUID 做 upsert，再將 SQL 的 outbox 標記為已送達。概念 ER 圖仍可沿用現有業務關係，跨庫 ID 關聯另畫。
 
 ### 報表怎麼讀
 

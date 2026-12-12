@@ -3,6 +3,7 @@ import re
 from datetime import date
 from dotenv import load_dotenv
 import psycopg
+from redis.exceptions import RedisError
 from pathlib import Path
 
 from flask import (Flask, abort, flash, g, redirect, render_template, request,
@@ -12,6 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import db as dbm
 from . import services as svc
 from . import analytics
+from .locations import DriverLocations
 
 # Demo places (lat, lng) so users don't have to type coordinates.
 PLACES = {
@@ -62,6 +64,8 @@ def create_app(database_url=None):
     app = Flask(__name__)
     app.config["SECRET_KEY"] = "dev-change-me"
     app.config["DATABASE_URL"] = database_url or dbm.default_url()
+    locations = DriverLocations.from_environment(app.config["DATABASE_URL"])
+    app.extensions["driver_locations"] = locations
     app.teardown_appcontext(dbm.close_db)
     app.jinja_env.globals.update(PLACES=PLACES)
     ZH = {"pending": "媒合中", "matched": "已媒合", "unavailable": "附近無司機", "cancelled": "已取消",
@@ -109,6 +113,14 @@ def create_app(database_url=None):
             flash(str(e), "error")
         except psycopg.IntegrityError as e:
             flash(f"資料不符合限制:{e}", "error")
+
+    @app.errorhandler(RedisError)
+    def redis_unavailable(error):
+        app.logger.error("Redis location store unavailable (%s)", type(error).__name__)
+        message = "定位服務暫時無法使用，請稍後再試。"
+        if request.path.startswith("/api/"):
+            return {"ok": False, "error": message}, 503
+        return message, 503
 
     @app.route("/favicon.ico")
     def favicon():
@@ -208,7 +220,7 @@ def create_app(database_url=None):
                 flash("行程進行中，完成後才能切換身分", "error")
                 return redirect(url_for(role))
             if status == "available":
-                svc.set_driver_status(db, uid, "offline")
+                svc.set_driver_status(db, locations, uid, "offline")
         session["role"] = other
         flash(f"已切換為{ROLE_LABEL[other]}身分", "ok")
         return redirect(url_for(other))
@@ -242,7 +254,7 @@ def create_app(database_url=None):
         db, uid = dbm.get_db(), session["user_id"]
         active = svc.active_request(db, uid)
         if active and active["status"] == "pending":
-            svc.expire_stale_dispatch(db, active["request_id"])
+            svc.expire_stale_dispatch(db, locations, active["request_id"])
             active = svc.active_request(db, uid)
         if active is None and (rid := request.args.get("ride", type=int)) is not None:
             active = db.execute(
@@ -257,10 +269,9 @@ def create_app(database_url=None):
                 (active["request_id"],)).fetchone()["n"]
             info["trip"] = db.execute(
                 """SELECT t.*, u.name AS driver_name, u.phone_number AS driver_phone,
-                          v.brand, v.model, v.color, dl.latitude AS dlat, dl.longitude AS dlng
+                           v.brand, v.model, v.color
                    FROM trip t JOIN app_user u ON u.user_id = t.driver_id
                    JOIN vehicle v ON v.license_plate = t.license_plate
-                   LEFT JOIN driver_location dl ON dl.driver_id = t.driver_id
                    WHERE t.request_id=%s""", (active["request_id"],)).fetchone()
         map_data = None
         if active:
@@ -268,8 +279,8 @@ def create_app(database_url=None):
             map_data = {"pickup": [float(r["pickup_latitude"]), float(r["pickup_longitude"])],
                         "dest": [float(r["destination_latitude"]), float(r["destination_longitude"])]}
             t = info["trip"]
-            if t and t["dlat"] is not None:
-                map_data["driver"] = [float(t["dlat"]), float(t["dlng"])]
+            if t and (position := locations.get(t["driver_id"])):
+                map_data["driver"] = [position["latitude"], position["longitude"]]
         return render_template("passenger.html", active=info, map_data=map_data,
                                base_fare=svc.BASE_FARE, per_km=svc.PER_KM,
                                places={k: list(v) for k, v in PLACES.items()})
@@ -345,7 +356,7 @@ def create_app(database_url=None):
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
             # Cash is the only payment method offered to passengers.
-            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng, "cash",
+            return svc.create_request(dbm.get_db(), locations, session["user_id"], plat, plng, dlat, dlng, "cash",
                                       search_id=request.form.get("search_id"))
         rid = guarded(go)
         return redirect(url_for("passenger", ride=rid))
@@ -377,9 +388,9 @@ def create_app(database_url=None):
     @login_required("driver")
     def driver():
         db, uid = dbm.get_db(), session["user_id"]
-        svc.expire_driver_offers(db, uid)
+        svc.expire_driver_offers(db, locations, uid)
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
-        loc = db.execute("SELECT * FROM driver_location WHERE driver_id=%s", (uid,)).fetchone()
+        loc = locations.get(uid)
         vehicle = db.execute(
             "SELECT license_plate, brand, model, color FROM vehicle WHERE driver_id=%s AND is_in_use AND deleted_at IS NULL",
             (uid,)).fetchone()
@@ -415,7 +426,8 @@ def create_app(database_url=None):
         trip_js = ({"status": current["status"], "pickup": ll(current, "pickup"),
                     "dest": ll(current, "destination")} if current else None)
         return render_template("driver.html", offers_js=offers_js, trip_js=trip_js, me=me,
-                               loc=loc, vehicle=vehicle, offers=offers, current=current, driver_status=me["status"])
+                               loc=loc, vehicle=vehicle, offers=offers, current=current,
+                               driver_status=me["status"], location_ttl=locations.ttl_seconds)
 
     def driver_records(db, uid, tid=None):
         history = db.execute(
@@ -502,7 +514,7 @@ def create_app(database_url=None):
     @app.post("/driver/status")
     @login_required("driver")
     def d_status():
-        guarded(svc.set_driver_status, dbm.get_db(), session["user_id"], request.form.get("to"))
+        guarded(svc.set_driver_status, dbm.get_db(), locations, session["user_id"], request.form.get("to"))
         return redirect(url_for("driver"))
 
     @app.post("/driver/vehicle")
@@ -581,8 +593,8 @@ def create_app(database_url=None):
     @login_required("driver")
     def d_respond(rid):
         accept = request.form.get("action") == "accept"
-        guarded(svc.expire_stale_dispatch, dbm.get_db(), rid)
-        guarded(svc.respond, dbm.get_db(), session["user_id"], rid, accept,
+        guarded(svc.expire_stale_dispatch, dbm.get_db(), locations, rid)
+        guarded(svc.respond, dbm.get_db(), locations, session["user_id"], rid, accept,
                 request.form.get("plate"))
         return redirect(url_for("driver"))
 
@@ -624,10 +636,12 @@ def create_app(database_url=None):
         except (KeyError, TypeError, ValueError, OverflowError, svc.ServiceError):
             abort(400)
         db = dbm.get_db()
-        count = len(svc.available_drivers_in_disk(db, lat, lng, svc.MAX_RINGS))
+        pickup_h3 = svc.cell(lat, lng)
+        disk = set(svc.h3.grid_disk(pickup_h3, svc.MAX_RINGS))
+        count = sum(driver_cell in disk for driver_cell in svc.available_driver_cells(db, locations).values())
         search_id = analytics.record(
             db, "availability_searched", passenger_id=session["user_id"],
-            pickup_h3=svc.cell(lat, lng), search_radius=svc.MAX_RINGS, candidate_count=count,
+            pickup_h3=pickup_h3, search_radius=svc.MAX_RINGS, candidate_count=count,
         )
         return {"search_id": search_id, "candidate_count": count}
 
@@ -649,26 +663,25 @@ def create_app(database_url=None):
         pending = db.execute("SELECT request_id FROM ride_request WHERE passenger_id=%s AND status='pending'",
                              (uid,)).fetchone()
         if pending:
-            svc.expire_stale_dispatch(db, pending["request_id"])
+            svc.expire_stale_dispatch(db, locations, pending["request_id"])
         last = db.execute(
             """SELECT r.request_id, r.status, t.status AS ts, t.driver_id,
-                      (SELECT COUNT(*) FROM dispatch_notification n WHERE n.request_id=r.request_id) AS n,
-                      dl.latitude, dl.longitude
+                       (SELECT COUNT(*) FROM dispatch_notification n WHERE n.request_id=r.request_id) AS n
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
-               LEFT JOIN driver_location dl ON dl.driver_id=t.driver_id
                WHERE r.passenger_id=%s ORDER BY r.request_id DESC LIMIT 1""", (uid,)).fetchone()
         if not last:
             return {"sig": "none", "driver": None}
         drv = None
-        if last["ts"] in ("assigned", "arrived", "ongoing") and last["latitude"] is not None:
-            drv = [float(last["latitude"]), float(last["longitude"])]
+        if last["ts"] in ("assigned", "arrived", "ongoing"):
+            if position := locations.get(last["driver_id"]):
+                drv = [position["latitude"], position["longitude"]]
         return {"sig": f'{last["request_id"]}:{last["status"]}:{last["ts"]}:{last["n"]}', "driver": drv}
 
     @app.get("/api/driver/state")
     def api_driver_state():
         json_login("driver")
         db, uid = dbm.get_db(), session["user_id"]
-        svc.expire_driver_offers(db, uid)
+        svc.expire_driver_offers(db, locations, uid)
         me = db.execute("SELECT status FROM driver WHERE user_id=%s", (uid,)).fetchone()
         offers = db.execute(
             """SELECT n.request_id FROM dispatch_notification n JOIN ride_request r USING(request_id)
@@ -684,7 +697,7 @@ def create_app(database_url=None):
         json_login("driver")
         data = request.get_json(silent=True) or {}
         try:
-            svc.update_location(dbm.get_db(), session["user_id"], float(data["lat"]), float(data["lng"]))
+            svc.update_location(dbm.get_db(), locations, session["user_id"], float(data["lat"]), float(data["lng"]))
         except (KeyError, TypeError, ValueError):
             return {"ok": False, "error": "bad coordinates"}, 400
         except svc.ServiceError as e:

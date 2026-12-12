@@ -39,19 +39,18 @@ def check_coord(lat, lng):
 
 
 # ---------- drivers ----------
-def available_drivers_in_disk(db, lat, lng, radius):
-    """Available drivers whose current H3 cell lies within `radius` rings of (lat,lng)."""
-    disk = set(h3.grid_disk(cell(lat, lng), radius))
+def available_driver_cells(db, locations, notified=()):
     rows = db.execute(
-        """SELECT d.user_id, dl.latitude, dl.longitude
-           FROM driver d JOIN driver_location dl ON dl.driver_id = d.user_id
+        """SELECT d.user_id FROM driver d
            WHERE d.status = 'available'
              AND EXISTS (SELECT 1 FROM vehicle v WHERE v.driver_id = d.user_id AND v.deleted_at IS NULL)"""
     ).fetchall()
-    return [r for r in rows if cell(r["latitude"], r["longitude"]) in disk]
+    positions = locations.coordinates_for([row["user_id"] for row in rows if row["user_id"] not in notified])
+    return {driver_id: cell(position["latitude"], position["longitude"])
+            for driver_id, position in positions.items()}
 
 
-def set_driver_status(db, driver_id, status):
+def set_driver_status(db, locations, driver_id, status):
     if status not in ("online", "offline"):
         raise ServiceError("無效狀態")
     cur = db.execute("SELECT status FROM driver WHERE user_id=%s", (driver_id,)).fetchone()
@@ -59,7 +58,7 @@ def set_driver_status(db, driver_id, status):
         raise ServiceError("執行行程中,無法切換上下線")
     new = "available" if status == "online" else "offline"
     if new == "available":
-        has_loc = db.execute("SELECT 1 FROM driver_location WHERE driver_id=%s", (driver_id,)).fetchone()
+        has_loc = locations.get(driver_id)
         has_car = db.execute("SELECT 1 FROM vehicle WHERE driver_id=%s AND deleted_at IS NULL", (driver_id,)).fetchone()
         if not has_loc:
             raise ServiceError("請先更新目前位置")
@@ -68,17 +67,10 @@ def set_driver_status(db, driver_id, status):
     db.execute("UPDATE driver SET status=%s WHERE user_id=%s", (new, driver_id))
 
 
-def update_location(db, driver_id, lat, lng):
+def update_location(db, locations, driver_id, lat, lng):
     check_coord(lat, lng)
-    with db.transaction():
-        db.execute(
-            """INSERT INTO driver_location(driver_id, latitude, longitude, updated_at)
-               VALUES (%s,%s,%s,LOCALTIMESTAMP(0))
-               ON CONFLICT(driver_id) DO UPDATE SET latitude=excluded.latitude,
-                 longitude=excluded.longitude, updated_at=excluded.updated_at""",
-            (driver_id, lat, lng),
-        )
-        analytics.record(db, "driver_location_reported", driver_id=driver_id, driver_h3=cell(lat, lng))
+    locations.set(driver_id, lat, lng)
+    analytics.record(db, "driver_location_reported", driver_id=driver_id, driver_h3=cell(lat, lng))
 
 
 def add_vehicle(db, driver_id, plate, brand, model, color):
@@ -143,7 +135,7 @@ def record_payment(db, trip_id, amount, status, ptype):
                   VALUES (%s, LOCALTIMESTAMP(0), %s, %s, %s)""", (trip_id, amount, status, ptype))
 
 
-def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type, search_id=None):
+def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, payment_type, search_id=None):
     if payment_type not in PAYMENT_METHODS:
         raise ServiceError("請選擇付款方式")
     check_coord(plat, plng)
@@ -166,7 +158,7 @@ def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type, searc
             db, "request_created", request_id=rid, pickup_h3=pickup_h3,
             **analytics.attribute_search(db, search_id, passenger_id, pickup_h3),
         )
-        expand_search(db, rid)
+        expand_search(db, locations, rid)
         db.execute("COMMIT")
         return rid
     except Exception:
@@ -174,7 +166,7 @@ def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type, searc
         raise
 
 
-def expand_search(db, request_id):
+def expand_search(db, locations, request_id):
     """Notify not-yet-notified available drivers, ring by ring (1..MAX_RINGS).
     Drivers that already received (and rejected) this request are never re-notified.
     If nobody is left within the max range, the request becomes 'unavailable'."""
@@ -182,23 +174,23 @@ def expand_search(db, request_id):
     notified = {r["driver_id"] for r in db.execute(
         "SELECT driver_id FROM dispatch_notification WHERE request_id=%s", (request_id,))}
     pickup_h3 = cell(req["pickup_latitude"], req["pickup_longitude"])
+    driver_cells = available_driver_cells(db, locations, notified)
     for radius in range(1, MAX_RINGS + 1):
-        cands = [d for d in available_drivers_in_disk(
-            db, req["pickup_latitude"], req["pickup_longitude"], radius)
-            if d["user_id"] not in notified]
+        disk = set(h3.grid_disk(pickup_h3, radius))
+        cands = [driver_id for driver_id, driver_cell in driver_cells.items() if driver_cell in disk]
         analytics.record(db, "search_checked", request_id=request_id, pickup_h3=pickup_h3,
                          search_radius=radius, candidate_count=len(cands))
         if cands:
-            for d in cands:
+            for driver_id in cands:
                 db.execute("INSERT INTO dispatch_notification(request_id, driver_id) VALUES (%s,%s)",
-                           (request_id, d["user_id"]))
+                           (request_id, driver_id))
             return True
     db.execute("UPDATE ride_request SET status='unavailable' WHERE request_id=%s", (request_id,))
     analytics.record(db, "request_unavailable", request_id=request_id, pickup_h3=pickup_h3)
     return False
 
 
-def expire_stale_dispatch(db, request_id):
+def expire_stale_dispatch(db, locations, request_id):
     """Time out notifications nobody answered within DISPATCH_TIMEOUT and, once no driver is
     left to answer, widen the search. There is no background job: this runs whenever the
     passenger or a notified driver polls, so the request keeps moving while anyone is watching.
@@ -217,21 +209,21 @@ def expire_stale_dispatch(db, request_id):
                                   WHERE request_id=%s AND response_status='pending'""",
                                (request_id,)).fetchone()
             if timed_out and not still:
-                expand_search(db, request_id)
+                expand_search(db, locations, request_id)
         db.execute("COMMIT")
     except Exception:
         db.execute("ROLLBACK")
         raise
 
 
-def expire_driver_offers(db, driver_id):
+def expire_driver_offers(db, locations, driver_id):
     """Run the timeout check for every request this driver currently has an open offer for."""
     for row in db.execute("""SELECT request_id FROM dispatch_notification
                              WHERE driver_id=%s AND response_status='pending'""", (driver_id,)).fetchall():
-        expire_stale_dispatch(db, row["request_id"])
+        expire_stale_dispatch(db, locations, row["request_id"])
 
 
-def respond(db, driver_id, request_id, accept, license_plate=None):
+def respond(db, locations, driver_id, request_id, accept, license_plate=None):
     db.execute("BEGIN")
     try:
         # row lock: only one driver can win the request, others see it as already taken
@@ -250,7 +242,7 @@ def respond(db, driver_id, request_id, accept, license_plate=None):
                                   WHERE request_id=%s AND response_status='pending'""",
                                (request_id,)).fetchone()
             if not still:
-                expand_search(db, request_id)
+                expand_search(db, locations, request_id)
             db.execute("COMMIT")
             return None
         drv = db.execute("SELECT status FROM driver WHERE user_id=%s FOR UPDATE",
