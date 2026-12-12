@@ -51,6 +51,14 @@
             {{ icon('locate') }} 使用目前位置
           </button>
         </div>
+        {% if kind == 'pickup' %}
+        <div class="booking-nearby">
+          <button class="tinted" type="button" id="check-nearby" aria-controls="nearby-result" disabled>
+            {{ icon('car') }} 查看附近司機
+          </button>
+          <p id="nearby-result" role="status" hidden></p>
+        </div>
+        {% endif %}
       </fieldset>
       {% endfor %}
       </div>
@@ -60,6 +68,7 @@
           <dt class="booking-location-summary">目的地</dt><dd class="booking-location-summary" id="dest-txt" aria-live="polite">尚未設定</dd>
         </dl>
         <form method="post" action="{{ url_for('p_request') }}">
+          <input type="hidden" name="search_id" id="search-id">
           <input type="hidden" name="pickup_lat" id="pickup_lat"><input type="hidden" name="pickup_lng" id="pickup_lng">
           <input type="hidden" name="dest_lat" id="dest_lat"><input type="hidden" name="dest_lng" id="dest_lng">
           <div class="booking-submit">

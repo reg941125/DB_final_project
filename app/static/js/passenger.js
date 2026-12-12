@@ -76,6 +76,10 @@
   };
   const hexLayer = L.layerGroup().addTo(map);
   const mapHint = $('map-point-hint');
+  const nearbyButton = $('check-nearby');
+  const nearbyResult = $('nearby-result');
+  let pickupRevision = 0;
+  let checkingNearby = false;
   let highlightedButton = null;
   function clearHighlight() {
     highlightedButton?.setAttribute('aria-pressed', 'false');
@@ -124,12 +128,50 @@
     $(kind + '-txt').textContent = location;
     $(kind + '_lat').value = ll[0].toFixed(6); $(kind + '_lng').value = ll[1].toFixed(6);
     refreshSummary();
-    if (kind === 'pickup') loadHexes();
+    if (kind === 'pickup') {
+      pickupRevision += 1;
+      $('search-id').value = '';
+      nearbyResult.hidden = true;
+      nearbyButton.disabled = checkingNearby;
+      loadHexes();
+    }
   }
+
+  nearbyButton.addEventListener('click', async () => {
+    if (!pts.pickup || checkingNearby) return;
+    const revision = pickupRevision;
+    const [lat, lng] = [$('pickup_lat').value, $('pickup_lng').value].map(Number);
+    checkingNearby = true;
+    nearbyButton.disabled = true;
+    $('submit').disabled = true;
+    nearbyResult.textContent = '正在查看附近司機…';
+    nearbyResult.hidden = false;
+
+    try {
+      const response = await fetch('/api/passenger/nearby', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat, lng })
+      });
+      if (!response.ok) throw new Error('Nearby search failed');
+      const data = await response.json();
+      if (revision !== pickupRevision) return;
+      $('search-id').value = data.search_id;
+      nearbyResult.textContent = data.candidate_count
+        ? `搜尋範圍內有 ${data.candidate_count} 位可接單司機`
+        : '搜尋範圍內目前沒有可接單司機';
+    } catch {
+      if (revision === pickupRevision) nearbyResult.textContent = '無法查看附近司機，請稍後再試。';
+    } finally {
+      checkingNearby = false;
+      nearbyButton.disabled = !pts.pickup;
+      refreshSummary();
+    }
+  });
 
   function refreshSummary() {
     const ok = pts.pickup && pts.dest;
-    $('submit').disabled = !ok;
+    $('submit').disabled = !ok || checkingNearby;
     if (!ok) { $('dist').textContent = '—'; $('fare').textContent = '—'; return; }
     const km = haversineKm(pts.pickup, pts.dest);
     $('dist').textContent = km.toFixed(2) + ' km';

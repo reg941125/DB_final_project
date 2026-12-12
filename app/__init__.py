@@ -11,6 +11,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db as dbm
 from . import services as svc
+from . import analytics
 
 # Demo places (lat, lng) so users don't have to type coordinates.
 PLACES = {
@@ -77,6 +78,8 @@ def create_app(database_url=None):
         dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
         dbm.ensure_payment_choice(app.config["DATABASE_URL"])
         dbm.ensure_trip_timeline(app.config["DATABASE_URL"])
+        with dbm.connect(app.config["DATABASE_URL"]) as conn:
+            conn.execute(analytics.OUTBOX_DDL)
 
     # ---------- helpers ----------
     def login_required(role):
@@ -342,7 +345,8 @@ def create_app(database_url=None):
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
             # Cash is the only payment method offered to passengers.
-            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng, "cash")
+            return svc.create_request(dbm.get_db(), session["user_id"], plat, plng, dlat, dlng, "cash",
+                                      search_id=request.form.get("search_id"))
         rid = guarded(go)
         return redirect(url_for("passenger", ride=rid))
 
@@ -607,6 +611,25 @@ def create_app(database_url=None):
             return lat, lng
         except (KeyError, ValueError, svc.ServiceError):
             abort(400)
+
+    @app.post("/api/passenger/nearby")
+    def api_passenger_nearby():
+        json_login("passenger")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            abort(400)
+        try:
+            lat, lng = float(data["lat"]), float(data["lng"])
+            svc.check_coord(lat, lng)
+        except (KeyError, TypeError, ValueError, OverflowError, svc.ServiceError):
+            abort(400)
+        db = dbm.get_db()
+        count = len(svc.available_drivers_in_disk(db, lat, lng, svc.MAX_RINGS))
+        search_id = analytics.record(
+            db, "availability_searched", passenger_id=session["user_id"],
+            pickup_h3=svc.cell(lat, lng), search_radius=svc.MAX_RINGS, candidate_count=count,
+        )
+        return {"search_id": search_id, "candidate_count": count}
 
     @app.get("/api/hexes")
     def api_hexes():

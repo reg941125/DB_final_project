@@ -456,6 +456,10 @@ dialog { pointer-events: auto; }
 .booking-point-actions button { min-height: var(--control-h-sm); padding-inline: var(--s15); font-size: var(--fs-subhead); white-space: nowrap; --button-bg: var(--surface); --button-hover-bg: #fafafc; box-shadow: var(--shadow-sm); }
 .booking-point-actions button .icon { width: 18px; height: 18px; }
 .booking-point-actions [aria-pressed=true] { --button-bg: var(--blue); --button-hover-bg: var(--blue-hover); }
+.booking-nearby { display: grid; justify-items: start; gap: var(--s05); margin-top: var(--s1); }
+.booking-nearby button { padding-inline: var(--s15); font-size: var(--fs-subhead); }
+.booking-nearby .icon { width: 18px; height: 18px; }
+.booking-nearby p { margin: 0; color: var(--text-2); font-size: var(--fs-subhead); overflow-wrap: anywhere; }
 .payment-timeline { display: grid; gap: var(--s1); margin: var(--s2) 0 0; padding: var(--s2) 0 0; list-style: none; border-top: 1px solid var(--separator); font-size: var(--fs-subhead); }
 .payment-timeline li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s2); align-items: baseline; }
 .payment-timeline strong { font-variant-numeric: tabular-nums; }

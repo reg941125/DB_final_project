@@ -1,6 +1,6 @@
 -- Schema derived from proposal section 2.3 (Data Dictionary). PostgreSQL.
 -- Note: table USER is named app_user because USER is a reserved word in PostgreSQL.
-DROP TABLE IF EXISTS rating, payment, trip, dispatch_notification, ride_request,
+DROP TABLE IF EXISTS analytics_outbox, rating, payment, trip, dispatch_notification, ride_request,
     driver_location, vehicle, driver, passenger, app_user CASCADE;
 
 -- H3 cell ids are derived attributes (computed from lat/lng) and are NOT stored.
@@ -119,3 +119,13 @@ CREATE INDEX idx_request_passenger ON ride_request(passenger_id, status);
 CREATE INDEX idx_dispatch_driver   ON dispatch_notification(driver_id, response_status);
 CREATE INDEX idx_trip_driver       ON trip(driver_id, status);
 CREATE UNIQUE INDEX idx_vehicle_one_in_use ON vehicle(driver_id) WHERE is_in_use;
+
+-- Committed behavior events awaiting MongoDB delivery.
+CREATE TABLE analytics_outbox (
+    event_id UUID PRIMARY KEY,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    payload JSONB NOT NULL,
+    published_at TIMESTAMPTZ
+);
+CREATE INDEX idx_analytics_outbox_pending
+    ON analytics_outbox (occurred_at, event_id) WHERE published_at IS NULL;

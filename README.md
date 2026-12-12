@@ -59,6 +59,52 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 
 啟動網站請用 `python run.py`，以乘客身分登入 `bulk-passenger-001@example.com`（密碼 `bulk-demo-1234`），再開啟「歷史行程」。展示乘客帳號編號為 `001` 到 `100`，每人有 100 筆行程。要保留資料時，請避免使用會重建資料表的 `--reset`。
 
+## MongoDB 行為分析
+
+啟動本機 MongoDB，並在 `.env` 設定 `MONGODB_URI` 與 `MONGODB_DATABASE`（參考 `.env.example`）。啟動 Flask 後：
+
+1. 用乘客帳號選上車點，按「查看附近司機」。可只查看，也可以接著叫車並測試接單或媒合失敗。
+2. 以司機帳號送出一次目前位置。
+3. 匯出 SQL 已提交的事件，再用 MongoDB 彙總。
+
+```bash
+python analytics_cli.py sync
+python analytics_cli.py report
+```
+
+每次展示前執行 `sync`。它可以排程執行，MongoDB 連線失敗後可重跑。各套 PostgreSQL 展示資料請使用各自的 MongoDB 資料庫。若使用 `--reset` 重建 PostgreSQL，請設定新的 `MONGODB_DATABASE`，避免重用行程請求 ID 時混合新舊紀錄。
+
+### 架構與設計理由
+
+```mermaid
+flowchart LR
+    P[乘客主動查看附近司機] --> A[Flask]
+    D[司機回報位置] --> A
+    A --> S[(PostgreSQL 即時位置與叫車交易)]
+    A --> O[(PostgreSQL analytics_outbox)]
+    O --> W[analytics_cli.py sync]
+    W --> M[(MongoDB booking_events)]
+    M --> R[區域搜尋漏斗、擴圈與司機分布]
+```
+
+PostgreSQL 的 `driver_location` 提供派單所需的最新座標。MongoDB 的 `booking_events` 保存歷史行為，以 H3 網格聚合搜尋需求、派單結果和司機活動。一筆只查車的互動也有獨立的 UUID，乘客真的叫車時，才把該 UUID 記作 `search_id`，以串到 SQL 的 `request_id`。搜尋事件有候選數，派單事件有搜尋半徑或媒合結果，位置事件有司機 ID 和 H3 網格。單一 collection 可以保存這些事件各自的欄位，並直接在 MongoDB 用 aggregation 統計。這是交易資料與分析資料的分工，未測量 PostgreSQL 與 MongoDB 的效能差異。
+
+| 事件 | 文件欄位及關聯 |
+|---|---|
+| `availability_searched` | `_id`（查詢 ID）、`passenger_id`、`pickup_h3`、`candidate_count`、`search_radius` |
+| `request_created` | `request_id`、`pickup_h3`、可選 `search_id`（同乘客、同網格，且查詢在 30 分鐘內） |
+| `search_checked` | `request_id`、`pickup_h3`、`search_radius`、`candidate_count` |
+| `matched`、`request_unavailable`、`request_cancelled` | `request_id`、`pickup_h3`。成功事件另帶 `driver_id` 和 `trip_id` |
+| `driver_location_reported` | `driver_id` 對應 `driver.user_id`，`driver_h3` 保存回報時所在網格 |
+
+所有文件都有 `occurred_at` 和 `schema_version: 1`。SQL 業務寫入和事件佇列使用同一筆交易。同步在 MongoDB 用 UUID 做 upsert，再將 SQL 的 outbox 標記為已送達。概念 ER 圖仍可沿用現有業務關係，實體 SQL schema 加上技術表 `analytics_outbox`，跨庫 ID 關聯另畫。
+
+### 報表怎麼讀
+
+- `availability` 按上車網格列出主動檢查次數、零候選次數、後續有送單的檢查數，以及後續曾媒合成功的檢查數。一位乘客可以主動查多次。近期檢查可能仍在等待後續操作。
+- `dispatch` 按叫車請求去重，統計曾搜到第二圈以上、曾成功媒合、媒合失敗和取消的請求數。已媒合後取消的一筆請求會同時計入成功與取消。
+- `location` 按司機回報網格統計回報次數、回報過的不同司機數。這反映回報過的位置分布。搜尋當下的可接單供給以 `candidate_count` 為準。
+
 ## 與 proposal 的差異
 - `USER` 是 Postgres 保留字，資料表命名為 `app_user`。
 - H3 cell id 為衍生屬性，不存入資料庫，查詢時由經緯度計算（`app/services.py`）。
@@ -70,7 +116,7 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 截止：完整報告、系統、影片 **12/14 (一) 23:59**；現場展示 12/16。
 
 ### 必須補(規範明確要求)
-- [ ] **NoSQL 資料庫**：規範要求至少兩個資料庫（關聯式存交易資料 + NoSQL 存行為資料）。可只有一種紀錄，但要被一項分析用到。候選：用 MongoDB 記錄乘客搜尋 / 叫車行為或司機位置軌跡，並做「熱門上車區域」等分析。
+- [x] **NoSQL 資料庫**：MongoDB 保存乘客查車、派單搜尋結果及司機位置網格事件，提供區域分析。
 - [ ] **大量資料**：至少一張表上萬筆（建議行程相關表放到幾十萬 ~ 百萬筆），寫腳本產生接近真實的資料。
 - [ ] **索引效能比較**：用大量資料比較加索引前後、不同 SQL 寫法的執行時間（報告要寫）。
 - [ ] **資料庫備份檔**：匯出（`pg_dump`）並放上 GitHub。

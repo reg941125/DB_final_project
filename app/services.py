@@ -2,6 +2,8 @@
 import math
 import h3
 
+from . import analytics
+
 H3_RES = 8            # ~0.7 km^2 hexagons
 MAX_RINGS = 3         # search up to ring 3 (37 cells)
 DISPATCH_TIMEOUT = 30  # seconds a notified driver has to respond before the search moves on
@@ -68,13 +70,15 @@ def set_driver_status(db, driver_id, status):
 
 def update_location(db, driver_id, lat, lng):
     check_coord(lat, lng)
-    db.execute(
-        """INSERT INTO driver_location(driver_id, latitude, longitude, updated_at)
-           VALUES (%s,%s,%s,LOCALTIMESTAMP(0))
-           ON CONFLICT(driver_id) DO UPDATE SET latitude=excluded.latitude,
-             longitude=excluded.longitude, updated_at=excluded.updated_at""",
-        (driver_id, lat, lng),
-    )
+    with db.transaction():
+        db.execute(
+            """INSERT INTO driver_location(driver_id, latitude, longitude, updated_at)
+               VALUES (%s,%s,%s,LOCALTIMESTAMP(0))
+               ON CONFLICT(driver_id) DO UPDATE SET latitude=excluded.latitude,
+                 longitude=excluded.longitude, updated_at=excluded.updated_at""",
+            (driver_id, lat, lng),
+        )
+        analytics.record(db, "driver_location_reported", driver_id=driver_id, driver_h3=cell(lat, lng))
 
 
 def add_vehicle(db, driver_id, plate, brand, model, color):
@@ -139,7 +143,7 @@ def record_payment(db, trip_id, amount, status, ptype):
                   VALUES (%s, LOCALTIMESTAMP(0), %s, %s, %s)""", (trip_id, amount, status, ptype))
 
 
-def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type):
+def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type, search_id=None):
     if payment_type not in PAYMENT_METHODS:
         raise ServiceError("請選擇付款方式")
     check_coord(plat, plng)
@@ -157,6 +161,11 @@ def create_request(db, passenger_id, plat, plng, dlat, dlng, payment_type):
                VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING request_id""",
             (passenger_id, plat, plng, dlat, dlng, fare, payment_type),
         ).fetchone()["request_id"]
+        pickup_h3 = cell(plat, plng)
+        analytics.record(
+            db, "request_created", request_id=rid, pickup_h3=pickup_h3,
+            **analytics.attribute_search(db, search_id, passenger_id, pickup_h3),
+        )
         expand_search(db, rid)
         db.execute("COMMIT")
         return rid
@@ -172,16 +181,20 @@ def expand_search(db, request_id):
     req = db.execute("SELECT * FROM ride_request WHERE request_id=%s", (request_id,)).fetchone()
     notified = {r["driver_id"] for r in db.execute(
         "SELECT driver_id FROM dispatch_notification WHERE request_id=%s", (request_id,))}
+    pickup_h3 = cell(req["pickup_latitude"], req["pickup_longitude"])
     for radius in range(1, MAX_RINGS + 1):
         cands = [d for d in available_drivers_in_disk(
             db, req["pickup_latitude"], req["pickup_longitude"], radius)
             if d["user_id"] not in notified]
+        analytics.record(db, "search_checked", request_id=request_id, pickup_h3=pickup_h3,
+                         search_radius=radius, candidate_count=len(cands))
         if cands:
             for d in cands:
                 db.execute("INSERT INTO dispatch_notification(request_id, driver_id) VALUES (%s,%s)",
                            (request_id, d["user_id"]))
             return True
     db.execute("UPDATE ride_request SET status='unavailable' WHERE request_id=%s", (request_id,))
+    analytics.record(db, "request_unavailable", request_id=request_id, pickup_h3=pickup_h3)
     return False
 
 
@@ -266,6 +279,8 @@ def respond(db, driver_id, request_id, accept, license_plate=None):
         if req["payment_type"] != "cash":
             # card: charge the confirmed fare as soon as a driver is matched
             record_payment(db, tid, req["estimated_fare"], "succeeded", req["payment_type"])
+        analytics.record(db, "matched", request_id=request_id, driver_id=driver_id, trip_id=tid,
+                         pickup_h3=cell(req["pickup_latitude"], req["pickup_longitude"]))
         db.execute("COMMIT")
         return tid
     except Exception:
@@ -280,7 +295,9 @@ def cancel_request(db, passenger_id, request_id):
                             FOR UPDATE""", (request_id, passenger_id)).fetchone()
         if not req:
             raise ServiceError("找不到請求")
-        trip = db.execute("SELECT * FROM trip WHERE request_id=%s", (request_id,)).fetchone()
+        # Serialize cancellation with the driver's trip transitions.
+        trip = db.execute("SELECT * FROM trip WHERE request_id=%s FOR UPDATE",
+                          (request_id,)).fetchone()
         if req["status"] == "pending":
             db.execute("""UPDATE dispatch_notification SET response_status='expired',
                           responded_at=LOCALTIMESTAMP(0)
@@ -293,6 +310,8 @@ def cancel_request(db, passenger_id, request_id):
             raise ServiceError("行程已開始或請求已結束,無法取消")
         db.execute("""UPDATE ride_request SET status='cancelled',
                       cancelled_at=LOCALTIMESTAMP(0) WHERE request_id=%s""", (request_id,))
+        analytics.record(db, "request_cancelled", request_id=request_id,
+                         pickup_h3=cell(req["pickup_latitude"], req["pickup_longitude"]))
         db.execute("COMMIT")
     except Exception:
         db.execute("ROLLBACK")
