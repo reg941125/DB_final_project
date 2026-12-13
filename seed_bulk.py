@@ -13,7 +13,7 @@ The history is simulated in time order instead of copied from a template:
 Behavior events for the same history (searches, ring checks, results, driver positions) are written
 to MongoDB `booking_events`, as if the history had been migrated from an older system.
 
-    python seed_bulk.py                      # 200,000 requests, 2,000 passengers, 260 drivers
+    python seed_bulk.py                      # 260,000 request attempts, 3,000 passengers, 340 drivers
     python seed_bulk.py --requests 50000 --no-mongo
 """
 
@@ -48,6 +48,19 @@ ZONES = (
     ("木柵", 24.9983, 121.5810, 10, 0, 3, 0),
     ("北投", 25.1320, 121.4986, 10, 0, 3, 0),
     ("士林", 25.0880, 121.5241, 12, 2, 5, 3),
+    ("大安森林公園", 25.0334, 121.5349, 8, 4, 6, 2),
+    ("松山車站", 25.0499, 121.5775, 9, 5, 6, 4),
+    ("景美", 24.9933, 121.5407, 8, 2, 3, 2),
+    ("板橋車站", 25.0142, 121.4638, 12, 10, 9, 4),
+    ("新埔", 25.0235, 121.4682, 10, 3, 4, 2),
+    ("三重", 25.0557, 121.4836, 11, 4, 5, 1),
+    ("蘆洲", 25.0915, 121.4645, 8, 2, 3, 1),
+    ("新莊", 25.0361, 121.4520, 10, 5, 5, 2),
+    ("永和頂溪", 25.0138, 121.5154, 11, 3, 5, 3),
+    ("中和景安", 24.9939, 121.5051, 10, 4, 5, 1),
+    ("新店大坪林", 24.9831, 121.5413, 9, 5, 4, 1),
+    ("土城海山", 24.9852, 121.4488, 8, 3, 3, 1),
+    ("淡水老街", 25.1703, 121.4389, 6, 2, 3, 3),
 )
 AIRPORT = 5
 WEEKDAY_HOURS = (2, 1.2, .6, .4, .4, .8, 2.5, 6, 8, 5, 3, 3, 3.5, 3, 2.8, 3, 3.5, 6, 7.5, 5.5, 4, 3.5, 3, 2.5)
@@ -161,7 +174,7 @@ def trip_purpose(rng, p, t):
     return a, b
 
 
-def simulate(rng, args, passengers, drivers, start, ids):
+def simulate(rng, args, passengers, drivers, start, ids, *, record_events=True):
     near = [[j for j, b in enumerate(ZONES) if haversine_km(a[1], a[2], b[1], b[2]) < 4.0] for a in ZONES]
     cum, total = [], 0
     for p in passengers:
@@ -181,6 +194,8 @@ def simulate(rng, args, passengers, drivers, start, ids):
     rid, tid, pay_id, rating_id = ids
 
     def event(kind, t, **fields):
+        if not record_events:
+            return None
         events.append({"_id": str(uuid.uuid4()), "schema_version": 1, "event_type": kind,
                        "occurred_at": t - timedelta(hours=8), **fields})     # stored as UTC
         return events[-1]["_id"]
@@ -323,7 +338,8 @@ def simulate(rng, args, passengers, drivers, start, ids):
 
 def seconds(rows):
     """timestamp(0) columns: drop microseconds so COPY stores whole seconds."""
-    return [tuple(v.replace(microsecond=0) if isinstance(v, datetime) else v for v in row) for row in rows]
+    for row in rows:
+        yield tuple(v.replace(microsecond=0) if isinstance(v, datetime) else v for v in row)
 
 
 def copy(cur, table, columns, rows):
@@ -334,9 +350,9 @@ def copy(cur, table, columns, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--requests", type=int, default=200_000)
-    parser.add_argument("--passengers", type=int, default=2_000)
-    parser.add_argument("--drivers", type=int, default=260)
+    parser.add_argument("--requests", type=int, default=260_000)
+    parser.add_argument("--passengers", type=int, default=3_000)
+    parser.add_argument("--drivers", type=int, default=340)
     parser.add_argument("--days", type=int, default=365)
     parser.add_argument("--seed", type=int, default=115)
     parser.add_argument("--no-mongo", action="store_true", help="只寫入 PostgreSQL")
@@ -360,7 +376,8 @@ def main():
                                      (SELECT coalesce(max(rating_id), 0) FROM rating) AS g""").fetchone()
         passengers, drivers = build_people(rng, args, start, end, nxt["u"] + 1)
         print("模擬中……")
-        rows, events = simulate(rng, args, passengers, drivers, start, (nxt["r"], nxt["t"], nxt["p"], nxt["g"]))
+        rows, events = simulate(rng, args, passengers, drivers, start,
+                                (nxt["r"], nxt["t"], nxt["p"], nxt["g"]), record_events=not args.no_mongo)
 
         pw = generate_password_hash(DEMO_PASSWORD)
         users = [(p.uid, f"09{p.uid:08d}", f"bulk-passenger-{i + 1:04d}@example.com", f"展示乘客 {i + 1:04d}", pw,

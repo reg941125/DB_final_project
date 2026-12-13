@@ -73,13 +73,13 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 
 在已建好資料表的本機 PostgreSQL 執行 `python seed_bulk.py`。腳本依時間順序模擬平台營運一年，使用 `.env` 設定的 PostgreSQL 與 MongoDB，新增：
 
-- 2,000 位乘客、260 位司機（含車輛），約 20 萬筆叫車與對應的派單通知、行程、付款、評價
-- 台北 11 個熱點的需求與供給、平日尖峰／週末型態、雨天、乘客長尾與流失；媒合使用與網站相同的 H3 擴圈規則
-- 對應的 MongoDB 行為事件（約 160 萬筆，直接批次寫入，不經 outbox）
+- 3,000 位乘客、340 位司機（含車輛），用約 26 萬次叫車嘗試產生叫車紀錄和對應的派單通知、行程、付款及評價。會略過距離過短或找不到活躍乘客的嘗試
+- 台北與新北 24 個上下車熱點，涵蓋板橋車站、三重、永和頂溪、新店大坪林與淡水老街等地。模擬包含平日尖峰、週末、雨天、乘客長尾與流失，並使用與網站相同的 H3 擴圈規則
+- 對應的 MongoDB 行為事件直接批次匯入
 
-約需數分鐘。常用參數：`--requests 200000 --passengers 2000 --drivers 260 --days 365 --seed 115`；`--no-mongo` 只寫 PostgreSQL。原有資料會保留，已有 `bulk-` 帳號時會停止，避免重複匯入。要重建請先執行 `python run.py --reset`（或 `python seed.py`）；MongoDB 的 `booking_events` 不會一起清除，請先手動刪除。
+約需數分鐘。預設參數為 `--requests 260000 --passengers 3000 --drivers 340 --days 365 --seed 115`。加上 `--no-mongo` 可只寫 PostgreSQL。原有資料會保留，已有 `bulk-` 帳號時會停止，避免重複匯入。要重建請先執行 `python run.py --reset`（或 `python seed.py`）。這兩個指令會重建 PostgreSQL 資料表，MongoDB 的 `booking_events` 需另行清除。
 
-以乘客身分登入 `bulk-passenger-0001@example.com`～`bulk-passenger-2000@example.com`，司機為 `bulk-driver-0001`～`bulk-driver-0260@example.com`，密碼都是 `bulk-demo-1234`。
+以乘客身分登入 `bulk-passenger-0001@example.com`～`bulk-passenger-3000@example.com`，司機為 `bulk-driver-0001`～`bulk-driver-0340@example.com`，密碼都是 `bulk-demo-1234`。
 
 ### 模擬司機移動
 
@@ -141,7 +141,7 @@ Redis 提供派單和乘客地圖所需的最新座標。MongoDB 的 `booking_ev
 ## 資料分析、效能測試與備份
 
 ```bash
-python analysis/generate_activity.py --sessions 600   # 經由實際派單邏輯產生叫車、派單、評價與行為事件
+python analysis/generate_activity.py                  # 150 位乘客、90 位司機、1,500 次瀏覽或叫車
 python analytics_cli.py sync                          # 行為事件同步到 MongoDB
 python analysis/run_sql.py                            # 5 個 SQL 分析（尖峰時段、司機績效、派單漏斗、RFM、取消）
 python analysis/run_mongo.py                          # 2 個 MongoDB 分析（區域查車漏斗、供需缺口）
@@ -169,7 +169,7 @@ mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
 
 ### 必須補(規範明確要求)
 - [x] **NoSQL 資料庫**：MongoDB 保存乘客查車、派單搜尋結果及司機位置網格事件，提供區域分析。
-- [x] **大量資料**：`seed_bulk.py` 模擬一年約 20 萬筆叫車與 160 萬筆行為事件，`analysis/generate_activity.py` 經由實際派單邏輯驗證。
+- [x] **大量資料**：`seed_bulk.py` 模擬一年約 26 萬次叫車嘗試與對應行為事件，`analysis/generate_activity.py` 經由實際派單邏輯驗證。
 - [x] **索引效能比較**：用大量資料比較加索引前後、不同 SQL 寫法的執行時間（報告要寫）。
 - [x] **資料庫備份檔**：匯出（`pg_dump`）並放上 GitHub。
 - [x] **分析查詢**：報告需列 10 個功能的 SQL / NoSQL 指令，其中至少 5 個是分析用（至少 1 個用到 NoSQL）。

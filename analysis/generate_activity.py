@@ -1,13 +1,12 @@
 """Drive the real dispatch logic with simulated passengers and drivers.
 
-seed_bulk.py loads completed trips directly, so it produces no dispatch notifications and no
-behavior events. This script goes through app.services instead: it scatters drivers around
-Taipei (Redis + driver_location_reported events), lets passengers check nearby drivers, book,
+This script goes through app.services: it scatters drivers around Taipei and New Taipei
+(Redis + driver_location_reported events), lets passengers check nearby drivers, book,
 and has drivers accept or reject, so H3 ring expansion, unavailable requests, cancellations,
 payments, ratings and the analytics outbox are all produced by the same code the website uses.
 
 Usage (PostgreSQL + Redis running, tables initialized):
-    python analysis/generate_activity.py --sessions 600
+    python analysis/generate_activity.py
     python analytics_cli.py sync        # push the outbox to MongoDB
 """
 import argparse
@@ -36,6 +35,19 @@ HOTSPOTS = (
     ("木柵動物園", 24.9983, 121.5810, 5, 1),
     ("北投", 25.1320, 121.4986, 5, 1),
     ("士林夜市", 25.0880, 121.5241, 8, 4),
+    ("大安森林公園", 25.0334, 121.5349, 7, 5),
+    ("松山車站", 25.0499, 121.5775, 8, 6),
+    ("景美", 24.9933, 121.5407, 5, 3),
+    ("板橋車站", 25.0142, 121.4638, 12, 9),
+    ("新埔", 25.0235, 121.4682, 6, 4),
+    ("三重", 25.0557, 121.4836, 8, 5),
+    ("蘆洲", 25.0915, 121.4645, 5, 3),
+    ("新莊", 25.0361, 121.4520, 7, 5),
+    ("永和頂溪", 25.0138, 121.5154, 8, 5),
+    ("中和景安", 24.9939, 121.5051, 7, 5),
+    ("新店大坪林", 24.9831, 121.5413, 6, 4),
+    ("土城海山", 24.9852, 121.4488, 5, 3),
+    ("淡水老街", 25.1703, 121.4389, 5, 3),
 )
 COMMENTS = {5: "很準時，服務很好。", 4: "整體順利。", 3: "還可以。", 2: "等待較久。", 1: "體驗不佳。"}
 
@@ -140,9 +152,9 @@ def run_session(conn, locations, rng, passenger_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sessions", type=int, default=600)
-    parser.add_argument("--passengers", type=int, default=60)
-    parser.add_argument("--drivers", type=int, default=40)
+    parser.add_argument("--sessions", type=int, default=1_500)
+    parser.add_argument("--passengers", type=int, default=150)
+    parser.add_argument("--drivers", type=int, default=90)
     parser.add_argument("--seed", type=int, default=20)
     args = parser.parse_args()
     load_dotenv(ROOT / ".env")
