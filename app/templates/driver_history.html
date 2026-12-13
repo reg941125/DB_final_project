@@ -36,8 +36,10 @@
                     <strong class="record-row-amount">{% if t.fare is not none and t.status != 'cancelled' %}NT${{ '{:,.0f}'.format(t.fare) }}{% else %}—{% endif %}</strong>
                     <span class="record-row-note{{ ' is-todo' if t.needs_rating }}">
                       {%- if t.needs_rating %}待評價
+                      {%- elif t.payment_type == 'cash' and t.payment_status == 'succeeded' %}現金
+                      {%- elif t.payment_status %}歷史付款紀錄
                       {%- elif t.status == 'cancelled' %}未收費
-                      {%- elif t.payment_type %}{{ t.payment_type|zh }}
+                      {%- elif t.status == 'completed' %}尚無收款紀錄
                       {%- else %}進行中{% endif -%}
                     </span>
                   </span>

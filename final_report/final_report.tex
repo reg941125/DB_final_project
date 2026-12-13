@@ -57,6 +57,7 @@
   captionpos=b,
 }
 
+
 \renewcommand{\abstractname}{\bf 摘要}
 \renewcommand{\tablename}{表}
 \renewcommand{\figurename}{圖}
@@ -84,7 +85,7 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 \end{center}
 
 \begin{abstract}
-\noindent 本系統是一個以 H3 六邊形網格媒合乘客與司機的即時叫車平台。乘客設定上下車點後，系統由近到遠逐圈通知附近可接單的司機，並以列鎖保證一筆請求只會被一位司機承接；司機可管理車輛、接單並依序回報行程進度，雙方完成後互相評價。系統以 PostgreSQL 保存交易資料、Redis 保存會自動過期的司機即時位置、MongoDB 保存查車與派單的行為事件，供區域供需分析使用。
+\noindent 本系統是一個以 H3 六邊形網格媒合乘客與司機的即時叫車平台。乘客設定上下車點後，系統由近到遠逐圈通知附近可接單的司機，並以列鎖保證一筆請求只會被一位司機承接；司機可管理車輛、接單並依序回報行程進度，雙方完成後互相評價。系統僅提供現金付款，行程完成時自動建立一筆現金收款紀錄。系統以 PostgreSQL 保存交易資料、Redis 保存會自動過期的司機即時位置、MongoDB 保存定位、查車與派單的行為事件，供區域供需分析使用。
 \end{abstract}
 
 % ============================================================
@@ -113,7 +114,7 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 \item \textbf{可接單的司機}：狀態為「上線可接單」（\code{available}）、在 Redis 中有尚未過期的位置（預設 60 秒過期），且至少登記一輛未刪除的車輛。
 \item \textbf{派單通知}：在目前的搜尋範圍內，系統一次通知所有尚未被通知過的可接單司機。通知回應期限為 30 秒，系統於輪詢或收到回應時檢查逾時。這一輪通知的司機全部拒絕或逾時後，系統再從第 1 圈往外尋找尚未被通知過的司機，因此實際效果是逐圈向外擴大，而已經拒絕或逾時的司機不會再收到同一筆請求。若搜尋到第 3 圈仍無人承接，請求標記為「附近無司機」（\code{unavailable}）。
 \item \textbf{一單一司機}：同一筆請求可以同時通知多位司機，但只有第一位接受的司機能成功接單，其他尚未回應的通知會被標為逾時。每位乘客同時只能有一筆進行中的請求；每位司機同時只能執行一趟行程。
-\item \textbf{車資與付款}：採固定預估車資制，車資 $= 70 + 15 \times$ 上下車點的直線距離（公里），乘客叫車前就能看到，叫車後即為實際車資。目前只提供現金付款。完成行程時系統自動登記一筆「已付款」紀錄，未串接金流。
+\item \textbf{車資與付款}：採固定預估車資制，車資 $= 70 + 15 \times$ 上下車點的直線距離（公里），乘客叫車前就能看到，叫車後即為實際車資，不另外跳表。付款方式固定為現金，系統未串接實際金流。司機完成行程時，系統自動建立一筆現金收款紀錄，保存收款金額及時間；乘客可查詢付款金額及時間，司機可查詢收款金額及時間。乘客只能在行程開始前取消，取消不會產生付款紀錄。付款紀錄代表系統已登記現金收款，不代表系統能驗證現金是否實際交付。
 \item \textbf{行程狀態}：成功媒合後，行程依序為「司機前往中」（\code{assigned}）、「司機已抵達」（\code{arrived}）、「行程中」（\code{ongoing}）、「已完成」（\code{completed}），由司機逐步更新，系統記錄抵達、開始與結束時間，接單時間記在派單通知的 \code{responded_at}。乘客可以在行程開始前取消；若已媒合，行程會一併標為已取消，司機恢復為可接單。
 \end{itemize}
 
@@ -122,7 +123,7 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 \item \textbf{設定上下車點}：可以從常用地點選擇、在地圖上點選或拖曳標記，或使用瀏覽器的目前位置；畫面會即時顯示預估車資。
 \item \textbf{查看附近司機}：地圖顯示上車點周圍 3 圈的搜尋範圍，查車時回傳範圍內可接單的司機人數。成功媒合後，乘客可查看該趟司機的位置。
 \item \textbf{叫車與查看進度}：媒合中顯示已通知的司機數，可隨時取消，失敗時可直接重新叫車；媒合後顯示司機、電話、車輛與行程進度，並在地圖上即時顯示司機位置。
-\item \textbf{行程紀錄}：依日期分組列出所有叫車紀錄，可篩選全部、待評價、已完成、已取消、媒合失敗，上方顯示完成趟數與累計車資。點進單筆可看到上下車點、叫車時間、行程起訖時間、付款明細、司機與車輛資訊與雙方評價。
+\item \textbf{行程紀錄}：依日期分組列出所有叫車紀錄，可篩選全部、待評價、已完成、已取消、媒合失敗，上方顯示完成趟數與累計車資。點進單筆可看到上下車點、叫車時間、行程起訖時間、付款金額與時間、司機與車輛資訊與雙方評價。
 \item \textbf{評價司機、查看司機給我的評價}：每筆已完成的行程可評價一次（1 到 5 星與文字）；另可看到司機給自己的平均分數、星等分布與每則評價。
 \end{enumerate}
 
@@ -132,7 +133,7 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 \item \textbf{接收與回應派單}：顯示預估車資、上下車點、乘客姓名與乘客評分，以及 30 秒的回應倒數，可在地圖上查看後接受或拒絕。
 \item \textbf{執行行程}：依序按下「已抵達」「開始行程」「完成行程」，完成時系統自動記錄現金收款，司機恢復為可接單。
 \item \textbf{車輛管理}：新增、修改（廠牌、型號、顏色）、刪除車輛，並選擇目前接單使用的車輛；行程中不能切換車輛，使用中的車輛不能刪除。
-\item \textbf{行程紀錄、評價乘客、查看乘客給我的評價}：與乘客端類似（篩選全部、待評價、已完成、已取消），另外顯示本次使用的車輛與收款資訊。
+\item \textbf{行程紀錄、評價乘客、查看乘客給我的評價}：與乘客端類似（篩選全部、待評價、已完成、已取消），另外顯示本次使用的車輛與收款金額及時間。
 \end{enumerate}
 
 \subsubsection{系統級行為}
@@ -146,7 +147,7 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 
 \subsection{ER Diagram}
 
-圖 \ref{fig:erDiagram} 是本系統的 ER Diagram，共有 \code{USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{RIDE_REQUEST}、\code{TRIP}、\code{PAYMENT}、\code{RATING} 八個實體，以及 \code{DISPATCH_NOTIFICATION}、\code{DRIVER_LOCATION} 兩個弱實體。虛線橢圓為衍生屬性：上車點與司機位置所在的 H3 網格編號由經緯度計算，乘客與司機的 \code{Score} 則是他們收到評價的平均，這些衍生值不另存為 PostgreSQL 業務表欄位，H3 編號另保存在事件文件中。
+圖 \ref{fig:erDiagram} 是本系統的 ER Diagram，共有 \code{USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{RIDE_REQUEST}、\code{TRIP}、\code{RATING}、\code{ANALYTICS_OUTBOX} 八個一般實體，以及 \code{DISPATCH_NOTIFICATION}、\code{PAYMENT} 兩個弱實體。\code{ANALYTICS_OUTBOX} 是跨資料庫事件同步用的獨立實體，與其他實體沒有關係。虛線橢圓為衍生屬性：叫車請求上車點的 H3 網格編號由經緯度計算，乘客與司機的 \code{Score} 則是他們收到評價的平均，這些衍生值不另存為 PostgreSQL 業務表欄位，H3 編號另保存在事件文件中。司機所在的 H3 網格由 Redis 中的即時經緯度計算，不是 PostgreSQL 業務實體的屬性。
 
 \begin{figure}[htb]
 \centering
@@ -157,51 +158,52 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 
 \code{USER} 記錄所有使用者共同的帳號資料。\code{PASSENGER} 與 \code{DRIVER} 透過兩個一對一的 \code{IS} 關係連到 \code{USER}，兩者可以重疊，也就是同一位使用者可以同時是乘客與司機。\code{DRIVER} 繼承 \code{User_id} 作主鍵，駕照號碼 \code{License_no} 是候選鍵，另記錄接單狀態。
 
-一位司機可以擁有（\code{OWNS}）多輛車（\code{VEHICLE}），但同一時間至多一輛是「使用中」；關聯式結構圖以 \code{is_in_use} 表示，刪除車輛時只寫入 \code{deleted_at}，讓過去的行程仍能找到當時使用的車。\code{DRIVER_LOCATION}（Legacy）是依附於司機的弱實體，以 \code{AT} 關係一對一識別；目前司機即時位置已改存 Redis（第 \ref{subsection:nosql} 節），這張表保留作為相容舊資料之用。
+一位司機可以擁有（\code{OWNS}）多輛車（\code{VEHICLE}），但同一時間至多一輛是「使用中」；\code{VEHICLE} 的 \code{Is_in_use} 表示司機目前選擇的接單用車，每位司機同一時間至多一輛使用中的車；\code{Deleted_at} 表示軟刪除時間，空值代表尚未刪除，刪除車輛時只寫入 \code{Deleted_at}，讓已刪除車輛的歷史行程仍能找到當時使用的車。司機即時位置由 Redis 管理（第 \ref{subsection:nosql} 節），不屬於 PostgreSQL 業務實體。
 
 一位乘客可以提出（\code{CREATED_BY}）多筆叫車請求（\code{RIDE_REQUEST}）。一筆請求可以通知多位司機，一位司機也會收到多筆請求的通知；我們把每一次通知建模為弱實體 \code{DISPATCH_NOTIFICATION}，同時由 \code{RIDE_REQUEST}（\code{HAS}）與 \code{DRIVER}（\code{RECEIVES}）識別，帶有通知時間、回應時間與回應狀態。
 
-一筆請求至多產生（\code{GENERATE}）一筆行程（\code{TRIP}），每筆行程都必定來自一筆請求。每筆行程由一位司機服務（\code{SERVES}）、使用一輛車（\code{USES}），圖中 \code{arrived_at} 記錄抵達上車點的時間，另有開始、結束時間與車資。一筆行程可以產生（\code{GENERATES}）多筆付款紀錄（\code{PAYMENT}），用來保留收款、退款等不同的付款事件；也可以有（\code{HAS}）乘客與司機各一筆評價（\code{RATING}），每趟至多兩筆，以 \code{Type} 區分評價者。
+一筆請求至多產生（\code{GENERATE}）一筆行程（\code{TRIP}），每筆行程都必定來自一筆請求。每筆行程由一位司機服務（\code{SERVES}）、使用一輛車（\code{USES}），圖中 \code{arrived_at} 記錄抵達上車點的時間，另有開始、結束時間與車資。每筆行程至多產生（\code{GENERATES}）一筆付款紀錄（\code{PAYMENT}）。付款紀錄僅於行程完成時建立，記錄現金收款的金額與時間；未完成或取消的行程不會產生付款紀錄。\code{PAYMENT} 是依附於 \code{TRIP} 的弱實體，以識別關係 \code{GENERATES} 由行程識別，行程端為部分參與、付款端為全參與，實際基數為 1 : 0..1。每筆行程也可以有（\code{HAS}）乘客與司機各一筆評價（\code{RATING}），每趟至多兩筆，以 \code{Type} 區分評價者。
 
 % ------------------------------------------------------------
 \subsection{Relational Database Schema Diagram}
 \label{subsection:schema}
 
-圖 \ref{fig:schemaDiagram} 呈現正規化後的關聯式資料庫設計，\code{TRIP} 透過車牌與 \code{VEHICLE} 查得司機。實作額外保留 \code{TRIP.driver_id}，以加快司機行程查詢，取捨見第 \ref{subsection:normalization} 節。付款方式由 \code{PAYMENT.payment_type} 保存。新請求固定採現金，舊版資料庫升級時移除請求上的付款方式欄位，既有付款紀錄照常保留。資料字典以實作結構為準。圖中共 11 個關聯，其中 \code{ANALYTICS_OUTBOX} 是實作新增的佇列表，與其他關聯無外部鍵，因此省略於業務 ER 圖。\code{USER} 在 PostgreSQL 中為保留字，實際表名為 \code{app_user}。
+圖 \ref{fig:schemaDiagram} 呈現關聯式資料庫設計。\code{TRIP} 可透過車牌與 \code{VEHICLE} 查得司機，另保留 \code{TRIP.driver_id} 以加快司機行程查詢，這是刻意的反正規化，取捨見第 \ref{subsection:normalization} 節。\code{PAYMENT(trip_id, payment_time, amount)} 以 \code{trip_id} 同時作為主鍵及參考 \code{TRIP} 的外部鍵，資料庫因此保證同一行程至多一筆付款紀錄；完成行程的交易負責為已完成的行程建立付款紀錄（第 \ref{subsection:sql} 節）。付款方式固定為現金、是否已登記收款以紀錄是否存在判斷，因此不另設付款編號、付款方式與付款狀態欄位。共 10 個關聯，其中 \code{ANALYTICS_OUTBOX} 是事件同步用的佇列表，與其他關聯無外部鍵。\code{USER} 在 PostgreSQL 中為保留字，實際表名為 \code{app_user}。
 
 \begin{figure}[htb]
 \centering
 \includegraphics[width=0.92\textwidth]{figures/relational.png}
-\caption{正規化後的 Relational Database Schema Diagram}
+\caption{本系統的 Relational Database Schema Diagram}
 \label{fig:schemaDiagram}
 \end{figure}
 
-\code{APP_USER} 的主鍵是自動遞增的 \code{User_id}；\code{Request_id}、\code{Trip_id}、\code{Payment_id}、\code{Rating_id} 也同樣由資料庫以 \code{GENERATED ALWAYS AS IDENTITY} 產生。子類別 \code{PASSENGER} 與 \code{DRIVER} 採「每個子類別一張表」的方式轉換，主鍵 \code{User_id} 同時是參考 \code{APP_USER} 的外部鍵，因此一位使用者是否具有某種身分，只要看對應的表中有沒有他。
+\code{APP_USER} 的主鍵是自動遞增的 \code{User_id}；\code{Request_id}、\code{Trip_id}、\code{Rating_id} 也同樣由資料庫以 \code{GENERATED ALWAYS AS IDENTITY} 產生。子類別 \code{PASSENGER} 與 \code{DRIVER} 採「每個子類別一張表」的方式轉換，主鍵 \code{User_id} 同時是參考 \code{APP_USER} 的外部鍵，因此一位使用者是否具有某種身分，只要看對應的表中有沒有他。
 
 \code{VEHICLE} 以車牌 \code{License_plate} 為主鍵，外部鍵 \code{Driver_id} 參考 \code{DRIVER}。「每位司機至多一輛使用中的車」這條規則由部分唯一索引 \code{UNIQUE (driver_id) WHERE is_in_use} 在資料庫層級保證。
 
-\code{DISPATCH_NOTIFICATION} 由多對多關係轉換而來，以 (\code{Request_id}, \code{Driver_id}) 為複合主鍵，同時保證同一位司機不會對同一筆請求收到兩次通知。實作的 \code{TRIP} 外部鍵包括 \code{Request_id}、\code{Driver_id} 與 \code{License_plate}，其中 \code{Request_id} 加上 \code{UNIQUE}，從資料庫層級保證一筆請求至多產生一筆行程。\code{RATING} 以 \code{UNIQUE (Trip_id, Type)} 保證每筆行程的乘客與司機各只能評價一次。\code{ANALYTICS_OUTBOX} 以事件的 UUID 為主鍵，事件內容存成 \code{JSONB}，\code{Published_at} 為空代表尚未同步到 MongoDB。
+\code{DISPATCH_NOTIFICATION} 由多對多關係轉換而來，以 (\code{Request_id}, \code{Driver_id}) 為複合主鍵，同時保證同一位司機不會對同一筆請求收到兩次通知。\code{TRIP} 的外部鍵包括 \code{Request_id}、\code{Driver_id} 與 \code{License_plate}，其中 \code{Request_id} 加上 \code{UNIQUE}，從資料庫層級保證一筆請求至多產生一筆行程。\code{RATING} 以 \code{UNIQUE (Trip_id, Type)} 保證每筆行程的乘客與司機各只能評價一次。\code{ANALYTICS_OUTBOX} 以事件的 UUID 為主鍵，事件內容存成 \code{JSONB}，\code{Published_at} 為空代表尚未同步到 MongoDB。
 
 \subsubsection{刪除策略：狀態欄位與 referential triggers}
 \label{subsection:delete policy}
 
-叫車平台的交易紀錄（請求、行程、付款、評價）牽涉到乘客與司機雙方以及金流，不應該因為任何一方的操作而消失。因此我們的設計原則是「業務上的刪除都以狀態表示，資料庫層級的刪除則盡量被拒絕」：
+叫車平台的交易紀錄（請求、行程、付款、評價）牽涉到乘客與司機雙方以及收款紀錄，不應該因為任何一方的操作而消失。因此我們的設計原則是「業務上的刪除都以狀態表示，資料庫層級的刪除則盡量被拒絕」：
 \begin{itemize}
 \item \textbf{請求與行程不刪除}：取消與媒合失敗以 \code{status} 區分，只有取消會寫入 \code{cancelled_at}。派單通知的拒絕與逾時同樣以 \code{response_status} 表示。
 \item \textbf{車輛軟刪除}：司機刪除車輛時只寫入 \code{deleted_at}，查詢可用車輛時加上 \code{deleted_at IS NULL}。車牌被過去的行程參考，若真的刪除就無法顯示「當時坐的是哪一輛車」。
-\item \textbf{退款新增一筆紀錄}：歷史非現金行程退款時新增一筆 \code{refunded} 的付款紀錄，原本的收款紀錄保留，付款資料只會新增。
-\item \textbf{RESTRICT}：參考 \code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{RIDE_REQUEST}（被 \code{TRIP} 參考時）與 \code{TRIP}（被 \code{PAYMENT} 參考時）的外部鍵都設為 \code{ON DELETE RESTRICT}。例如，有付款紀錄的行程受外部鍵保護，直接執行 \code{DELETE} 會被拒絕。
-\item \textbf{仍使用 CASCADE 的外部鍵}：\code{PASSENGER}、\code{DRIVER} 對 \code{APP_USER}（身分是使用者的一部分）、\code{DRIVER_LOCATION} 對 \code{DRIVER}、\code{DISPATCH_NOTIFICATION} 對 \code{RIDE_REQUEST}（通知是請求媒合過程的一部分）、\code{RATING} 對 \code{TRIP}。這些資料離開它們參考的主資料就沒有意義。當主資料可刪除時才會觸發 CASCADE，例如尚未產生行程的請求可連帶刪除其派單通知。
+\item \textbf{保留付款紀錄}：完成行程後建立的付款紀錄應作為歷史收款資料保留。乘客只能在行程開始前取消，因此取消行程不會產生付款紀錄，也不需要退款操作。
+\item \textbf{RESTRICT}：參考 \code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{RIDE_REQUEST}（被 \code{TRIP} 參考時）與 \code{TRIP}（被 \code{PAYMENT} 參考時）的外部鍵都設為 \code{ON DELETE RESTRICT}。例如，有收款紀錄的行程受外部鍵保護，直接執行 \code{DELETE} 會被拒絕。
+\item \textbf{仍使用 CASCADE 的外部鍵}：\code{PASSENGER}、\code{DRIVER} 對 \code{APP_USER}（身分是使用者的一部分）、\code{DISPATCH_NOTIFICATION} 對 \code{RIDE_REQUEST}（通知是請求媒合過程的一部分）、\code{RATING} 對 \code{TRIP}。這些資料離開它們參考的主資料就沒有意義。當主資料可刪除時才會觸發 CASCADE，例如尚未產生行程的請求可連帶刪除其派單通知。
 \end{itemize}
 所有外部鍵的 On Update 都設為 Cascade。
 
 % ------------------------------------------------------------
 \subsection{Data Dictionary}
 \label{subsection:dd}
+\begingroup\setlength{\intextsep}{3pt plus 1pt}
 
-表 \ref{tab:dd-user} 到表 \ref{tab:dd-outbox} 是 11 個資料表的欄位資訊，完整定義見 GitHub 上的 \code{app/schema.sql}。業務時間欄位為 \code{timestamp(0)}。註冊、舊版定位更新、叫車、通知及評價建立時間預設為目前時間，取消、回應、行程進度及付款時間可為空。Outbox 的時間欄位為 \code{timestamptz}，僅 \code{occurred_at} 預設 \code{clock_timestamp()}；經緯度欄位皆有範圍檢查（緯度 $[-90, 90]$、經度 $[-180, 180]$）。
+表 \ref{tab:dd-user} 到表 \ref{tab:dd-outbox} 是 10 個資料表的欄位資訊，完整定義見 GitHub 上的 \code{app/schema.sql}。業務時間欄位為 \code{timestamp(0)}。註冊、叫車、通知及評價建立時間預設為目前時間，取消、回應及行程進度時間可為空，付款時間不可為空。Outbox 的時間欄位為 \code{timestamptz}，僅 \code{occurred_at} 預設 \code{clock_timestamp()}；經緯度欄位皆有範圍檢查（緯度 $[-90, 90]$、經度 $[-180, 180]$）。
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 user\_id & 使用者代號 & int & PK & Not Null & IDENTITY \\
 phone\_number & 電話號碼 & varchar(20) & & Not Null & \\
@@ -215,7 +217,7 @@ created\_at & 註冊時間 & timestamp & & Not Null & \\
 
 \code{PASSENGER} 只有一個欄位 \code{user_id}（int，PK，FK 參考 \code{APP_USER(user_id)}，On Delete 與 On Update 皆為 Cascade），以下不另列表。
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 user\_id & 司機的使用者代號 & int & PK, FK: APP\_USER & Not Null & \\
 license\_no & 駕照號碼 & varchar(30) & & Not Null, Unique & \\
@@ -226,7 +228,7 @@ status & 接單狀態 & varchar(20) & & Not Null, Default offline & \{offline, a
 \caption{資料表 DRIVER 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 license\_plate & 車牌號碼 & varchar(15) & PK & Not Null & \\
 driver\_id & 車主（司機）代號 & int & FK: DRIVER & Not Null & \\
@@ -243,9 +245,9 @@ deleted\_at & 刪除時間 & timestamp & & & 空值代表未刪除 \\
 \caption{資料表 VEHICLE 的欄位資訊}
 \end{table}
 
-保留表 \code{DRIVER_LOCATION} 的欄位為 \code{driver_id}（int，PK，FK 參考 \code{DRIVER}，Cascade／Cascade）、\code{latitude}、\code{longitude}（decimal(9,6)）與 \code{updated_at}，即時位置已改存 Redis，以下不另列表。
 
-\begin{table}[!htb]\centering\scriptsize
+
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 request\_id & 叫車請求代號 & int & PK & Not Null & IDENTITY \\
 passenger\_id & 提出請求的乘客 & int & FK: PASSENGER & Not Null & \\
@@ -262,7 +264,7 @@ cancelled\_at & 取消時間 & timestamp & & & \\
 \caption{資料表 RIDE\_REQUEST 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 request\_id & 叫車請求代號 & int & PK, FK: RIDE\_REQUEST & Not Null & \\
 driver\_id & 被通知的司機 & int & PK, FK: DRIVER & Not Null & \\
@@ -276,7 +278,7 @@ response\_status & 回應狀態 & varchar(20) & & Not Null, Default pending & \{
 \caption{資料表 DISPATCH\_NOTIFICATION 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 trip\_id & 行程代號 & int & PK & Not Null & IDENTITY \\
 request\_id & 對應的叫車請求 & int & FK: RIDE\_REQUEST & Not Null, Unique & \\
@@ -294,21 +296,18 @@ status & 行程狀態 & varchar(20) & & Not Null, Default assigned & \{assigned,
 \caption{資料表 TRIP 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-payment\_id & 付款紀錄代號 & int & PK & Not Null & IDENTITY \\
-trip\_id & 對應的行程 & int & FK: TRIP & Not Null & \\
-payment\_time & 付款時間 & timestamp & & & \\
-amount & 金額 & decimal(10,2) & & Not Null & $\ge 0$ \\
-payment\_status & 付款狀態 & varchar(20) & & Not Null & \{pending, succeeded, failed, refunded\} \\
-payment\_type & 付款方式 & varchar(20) & & Not Null & \{cash, card, mobile\} \\
+trip\_id & 對應的行程 & int & PK, FK: TRIP & Not Null & \\
+payment\_time & 收款紀錄時間 & timestamp(0) & & Not Null & \\
+amount & 收款金額 & decimal(10,2) & & Not Null & $\ge 0$ \\
 \ddtrig
 \multicolumn{2}{l}{trip\_id: TRIP(trip\_id)} & Restrict & Cascade & & \\
 \bottomrule\end{tabular}}
 \caption{資料表 PAYMENT 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 rating\_id & 評價代號 & int & PK & Not Null & IDENTITY \\
 trip\_id & 對應的行程 & int & FK: TRIP & Not Null & \\
@@ -324,7 +323,7 @@ created\_at & 評價時間 & timestamp & & Not Null & \\
 \caption{資料表 RATING 的欄位資訊}
 \end{table}
 
-\begin{table}[!htb]\centering\scriptsize
+\begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
 event\_id & 事件代號 & uuid & PK & Not Null & 由後端產生 \\
 occurred\_at & 事件發生時間 & timestamptz & & Not Null & \\
@@ -334,21 +333,22 @@ published\_at & 同步到 MongoDB 的時間 & timestamptz & & & 空值代表尚�
 \caption{資料表 ANALYTICS\_OUTBOX 的欄位資訊}\label{tab:dd-outbox}
 \end{table}
 
+\endgroup
 % ------------------------------------------------------------
 \subsection{正規化分析}
 \label{subsection:normalization}
 
 \textbf{1NF。}業務關聯以獨立的 \code{DISPATCH_NOTIFICATION} 表示一筆請求通知多位司機，使用者的多重身分也分別以 \code{PASSENGER}、\code{DRIVER} 表示。\code{ANALYTICS_OUTBOX.payload} 是刻意保存的 JSON 文件，供同步與查車事件歸因使用。
 
-\textbf{2NF。}\code{DISPATCH_NOTIFICATION} 的通知與回應資料依賴完整的複合主鍵 \code{(request_id, driver_id)}。\code{RATING} 的評分、評論及建立時間也依賴整組複合候選鍵 \code{(trip_id, type)}。其餘業務關聯的候選鍵為單欄，沒有部分相依。
+\textbf{2NF。}\code{DISPATCH_NOTIFICATION} 的通知與回應資料依賴完整的複合主鍵 \code{(request_id, driver_id)}。\code{RATING} 的評分、評論及建立時間也依賴整組複合候選鍵 \code{(trip_id, type)}。\code{PAYMENT} 的候選鍵為 \code{trip_id}，\code{payment_time} 與 \code{amount} 依賴完整主鍵。其餘業務關聯的候選鍵為單欄，沒有部分相依。
 
 \textbf{3NF 與 BCNF。}\code{DRIVER.license_no} 與 \code{TRIP.request_id} 是非空且唯一的候選鍵。\code{APP_USER.email} 允許空值，因此不列為候選鍵。H3 編號未另存為業務表欄位。以下說明兩項刻意保留的資料：
 \begin{itemize}
 \item \textbf{\code{TRIP.driver_id}}：在本系統固定車輛所有權的模型下，\code{License_plate} $\rightarrow$ \code{Driver_id}，\code{TRIP} 中存在 \code{Trip_id} $\rightarrow$ \code{License_plate} $\rightarrow$ \code{Driver_id} 的遞移相依，因此 \code{TRIP} 滿足 2NF，但不符合 3NF 或 BCNF。我們保留它，是因為「某司機的行程」是司機端最常用的查詢，可以直接在 \code{trip(driver_id, status)} 上建索引而不必經過 \code{VEHICLE}。不一致的風險由程式控制：車牌一律取自同一筆交易中鎖定的司機本人的使用中車輛，系統也不提供修改行程司機、車牌或車主的功能。
-\item \textbf{\code{RIDE_REQUEST.estimated_fare} 與 \code{TRIP.fare}}：預估車資雖然是由上下車點依公式算出，但它記錄的是「乘客叫車當下確認的價格」。費率日後可能調整，因此它不是對經緯度的功能相依，而是一筆歷史事實，必須存下來。\code{TRIP.fare} 在接單時由預估車資複製而來，保留它是為了讓實際車資日後可以和預估車資不同（例如加價或優惠）。
+\item \textbf{\code{RIDE_REQUEST.estimated_fare} 與 \code{TRIP.fare}}：預估車資雖然是由上下車點依公式算出，但它記錄的是「乘客叫車當下確認的價格」。費率日後可能調整，因此它不是對經緯度的功能相依，而是一筆歷史事實，必須存下來。\code{TRIP.fare} 在接單時由預估車資複製而來，保留它是為了讓實際車資日後可以和預估車資不同。目前採固定車資制，加價或優惠僅屬未來擴充的可能性，尚未實作。
 \end{itemize}
 
-\textbf{4NF。}在本系統已辨識的業務相依下，多位司機的通知、多筆付款與雙向評價各自拆為獨立關聯。正規化設計的業務關聯可達 4NF。實作保留 \code{TRIP.driver_id}，使車牌決定司機的相依也成為由非超級鍵決定的非平凡多值相依，因此實作的 \code{TRIP} 僅符合 2NF，其餘業務關聯維持 4NF。Outbox 的 JSON 文件為同步用途，另行處理。
+\textbf{4NF。}在本系統已辨識的業務相依下，多位司機的通知與雙向評價各自拆為獨立關聯。付款紀錄與行程紀錄具有不同的業務意義，且付款資料僅在行程完成時存在，因此分別保存於 \code{TRIP} 與 \code{PAYMENT}；\code{PAYMENT} 唯一的非平凡相依由主鍵 \code{trip_id} 決定，不存在違反 3NF、BCNF 或 4NF 的相依。正規化設計的業務關聯可達 4NF。實作保留 \code{TRIP.driver_id}，使車牌決定司機的相依也成為由非超級鍵決定的非平凡多值相依，因此實作的 \code{TRIP} 僅符合 2NF，其餘業務關聯維持 4NF。Outbox 的 JSON 文件為同步用途，另行處理。
 
 % ------------------------------------------------------------
 \subsection{前端設計}
@@ -443,7 +443,7 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \subsection{Redis 與 NoSQL 資料庫}
 \label{subsection:nosql}
 
-\textbf{Redis：司機即時位置。}司機上線後每隔幾秒就回報一次位置，但媒合只需要每位司機「最新」的位置，而且太久沒更新的位置不能拿來派單。若存在 PostgreSQL，每次回報都是一次 \code{UPDATE} 與一筆舊版本資料，還需要另外清除過期的位置。因此我們改把位置存在 Redis：key 為 \code{ride_hailing:<資料庫名稱>:driver:location:<driver_id>}，value 是含經緯度與更新時間的 JSON，寫入時設定 60 秒的 TTL，過期就自動消失。媒合時先從 PostgreSQL 取出可接單司機的代號，再用一次 \code{MGET} 取得他們的位置並計算所在網格。
+\textbf{Redis：司機即時位置。}司機上線後持續回報即時位置，媒合只需要每位司機最新且尚未過期的位置，因此本系統使用 Redis 保存經緯度及更新時間，並設定 60 秒 TTL。若改用 PostgreSQL 保存頻繁變動的位置，每次回報都是一次 \code{UPDATE}，還需要另外管理過期資料。Redis 的設計如下：key 為 \code{ride_hailing:<資料庫名稱>:driver:location:<driver_id>}，value 是含經緯度與更新時間的 JSON，寫入時設定 60 秒的 TTL，過期就自動消失。媒合時先從 PostgreSQL 取出可接單司機的代號，再用一次 \code{MGET} 取得他們的位置並計算所在網格。
 
 \textbf{MongoDB：叫車行為事件。}我們把查車與派單的過程存在 MongoDB 的 \code{booking_events} collection，用來分析各區域的供需狀況。這些資料適合 NoSQL 的原因是：(1) 事件只會新增、不會修改，數量隨每次查車、每一圈搜尋、每次定位回報快速增加，但不需要參與叫車交易；(2) 不同事件需要的欄位不同，例如查車事件有候選司機數，搜尋事件有搜尋半徑，位置事件有司機代號，若放在關聯式資料庫，要嘛每種事件一張表，要嘛一張表有大量空值，文件資料庫則讓每種事件只存自己的欄位；(3) 主要用途是依網格彙總的分析，正好適合 MongoDB 的 aggregation pipeline。表 \ref{tab:events} 列出所有事件種類，程式碼 \ref{lst:mongodoc} 是一位乘客查車、叫車到媒合成功的三份文件。
 
@@ -481,12 +481,14 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \subsection{資料庫建置方式及資料來源說明}
 \label{subsection:data}
 
-表 \ref{tab:data} 是資料庫目前的資料量，備份檔（\code{pg_dump} 與 \code{mongodump}）放在 GitHub 的 \code{backup/} 資料夾。資料由以下三個腳本產生：
+表 \ref{tab:data} 是各資料表的資料量，備份檔（\code{pg_dump} 與 \code{mongodump}）放在 GitHub 的 \code{backup/} 資料夾。資料由以下三個腳本產生：
 \begin{itemize}
 \item \code{seed.py}：展示用的 7 個帳號（乘客、司機與雙重身分），座標為台北的真實地點。
-\item \code{seed_bulk.py}：依時間順序模擬平台營運一整年，產生 2,000 位乘客、260 位司機與約 20 萬筆叫車。\textbf{需求}來自台北 11 個熱點，各有住宅、商辦、夜生活權重；平日有早晚尖峰、週末集中在午後，週五晚上與雨天需求增加，平台一年內由 0.7 倍成長到 1.3 倍。乘客有住家與工作地點，活躍度呈對數常態分布（少數常客上百趟、多數人十幾趟），並有 25\% 中途流失。\textbf{供給}方面，司機分早、晚、夜班與週末兼職，各有基地與接單率，載客後停在下車點附近，閒置太久才回基地。每筆叫車都以與網站相同的 H3 擴圈規則找候選司機，逐一產生接受、拒絕或逾時的派單通知；等車與行車時間依距離與尖峰而定，評分與司機品質及等車時間相關，並同時產生對應的 MongoDB 事件。最終 84.3\% 的請求媒合成功、9.5\% 附近無司機、6.2\% 被取消，全部以 \code{COPY} 寫入，數分鐘即可完成。
+\item \code{seed_bulk.py}：依時間順序模擬平台營運一整年，產生 2,000 位乘客、260 位司機與約 20 萬筆叫車。\textbf{需求}來自台北 11 個熱點，各有住宅、商辦、夜生活權重；平日有早晚尖峰、週末集中在午後，週五晚上與雨天需求增加，平台一年內由 0.7 倍成長到 1.3 倍。乘客有住家與工作地點，活躍度呈對數常態分布（少數常客上百趟、多數人十幾趟），並有 25\% 中途流失。\textbf{供給}方面，司機分早、晚、夜班與週末兼職，各有基地與接單率，載客後停在下車點附近，閒置太久才回基地。每筆叫車都採用與網站相同的 H3 搜尋概念找候選司機，並依模擬設定逐一產生接受、拒絕或逾時的派單通知；等車與行車時間依距離與尖峰而定，評分與司機品質及等車時間相關，並同時產生對應的 MongoDB 事件。最終 84.3\% 的請求媒合成功、9.5\% 附近無司機、6.2\% 被取消，全部以 \code{COPY} 寫入，數分鐘即可完成。
 \item \code{analysis/generate_activity.py}：直接呼叫網站使用的 \code{services} 模組，模擬 60 位乘客與 40 位司機的 600 次互動，驗證派單通知、付款、評價與經由 outbox 同步的事件都由實際的系統邏輯產生。
 \end{itemize}
+付款資料採現金付款設計：每筆已完成行程對應一筆現金收款紀錄，未完成或取消的行程沒有付款紀錄；\code{payment} 的筆數待資料轉換完成後確認。司機即時位置由 Redis 管理，MongoDB 保存司機定位行為事件。
+
 此外，\code{simulate_drivers.py} 可在展示時建立模擬司機帳號與車輛、管理其上下線狀態，並讓數十位司機沿固定路線移動，持續更新 Redis 中的即時位置。
 
 \begin{table}[!htb]\centering\small
@@ -498,8 +500,8 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \code{passenger} & 2,064 & \code{trip} & 172,218 \\
 \code{driver} & 305 & \code{payment} & 165,512 \\
 \code{vehicle} & 348 & \code{rating} & 264,897 \\
-\code{driver_location} & 0 & \code{analytics_outbox} & 4,015 \\
-\code{ride_request} & 196,355 & MongoDB \code{booking_events} & 1,612,332 \\
+\code{ride_request} & 196,355 & \code{analytics_outbox} & 4,015 \\
+ & & MongoDB \code{booking_events} & 1,612,332 \\
 \bottomrule
 \end{tabular}}
 \caption{各資料表的資料量}
@@ -537,7 +539,7 @@ VALUES (195909, 2331), (195909, 2332), (195909, 2340), (195909, 2355), (195909, 
 COMMIT;
 \end{lstlisting}
 
-\item \textbf{司機接單}：司機 2355 接受請求 195909。先鎖住請求，確認通知仍有效、請求仍在媒合中，再鎖住司機確認他可接單、取得他的使用中車輛，然後一次完成：接受這筆通知、讓其他通知逾時、請求改為已媒合、司機改為任務中、建立行程並記錄事件。若有兩位司機同時接單，第二位會停在 \code{FOR UPDATE} 等待，取得鎖後看到請求已是 \code{matched} 而被拒絕（第 \ref{subsection:concurrency} 節）。司機拒絕時則只更新自己的通知，若這一輪已經沒有人尚未回應，就在同一筆交易中擴大一圈派單。
+\item \textbf{司機接單}：司機 2355 接受請求 195909。先鎖住請求，確認通知仍有效、請求仍在媒合中，再鎖住司機確認他可接單、取得他的使用中車輛，然後一次完成：接受這筆通知、讓其他通知逾時、請求改為已媒合、司機改為任務中、建立行程並記錄事件。若有兩位司機同時接單，第二位會停在 \code{FOR UPDATE} 等待，取得鎖後看到請求已是 \code{matched} 而被拒絕（第 \ref{subsection:concurrency} 節）。司機拒絕時則只更新自己的通知，若這一輪已經沒有人尚未回應，就在同一筆交易中重新由第一圈向外搜尋尚未被通知過的可接單司機，最多搜尋至第三圈。
 \begin{lstlisting}[caption={司機接單}, label={lst:accept}]
 BEGIN;
 SELECT * FROM ride_request WHERE request_id = 195909 FOR UPDATE;
@@ -557,22 +559,21 @@ INSERT INTO analytics_outbox ...;                              -- matched
 COMMIT;
 \end{lstlisting}
 
-\item \textbf{派單逾時與擴大搜尋}：乘客或被通知的司機每次輪詢時執行。鎖住請求後，把超過 30 秒未回應的通知標為逾時；若這一輪已沒有人尚未回應，就以同樣的方式搜尋下一圈。鎖住同一列，確保逾時不會和司機接單同時發生。更新以 \code{request_id} 限定同一請求，只處理狀態為 \code{pending} 且通知時間已達 30 秒的列，並同時寫入 \code{responded_at}。
+\item \textbf{派單逾時與擴大搜尋}：乘客或被通知的司機每次輪詢時執行。鎖住請求後，把超過 30 秒未回應的通知標為逾時；若這一輪已沒有人尚未回應，就重新由第一圈向外搜尋尚未被通知過的可接單司機，最多搜尋至第三圈。鎖住同一列，確保逾時不會和司機接單同時發生。更新以 \code{request_id} 限定同一請求，只處理狀態為 \code{pending} 且通知時間已達 30 秒的列，並同時寫入 \code{responded_at}。
 
-\item \textbf{更新行程狀態與完成收款}：司機每按一次按鈕，行程前進一個狀態並記錄時間。完成時司機恢復可接單，若尚無成功付款，就新增一筆現金付款紀錄。
-\begin{lstlisting}[caption={完成行程}]
+\item \textbf{更新行程狀態與完成收款}：司機每按一次按鈕，行程前進一個狀態並記錄時間。完成行程、恢復司機可接單與建立收款紀錄在同一筆交易中完成：行程列鎖及狀態檢查避免重複完成，\code{PAYMENT.trip_id} 的主鍵限制防止重複建立收款紀錄，任一操作失敗則整筆 \code{ROLLBACK}。
+\begin{lstlisting}[caption={完成行程與收款}]
 BEGIN;
-SELECT * FROM trip WHERE trip_id = 171860 AND driver_id = 2355 FOR UPDATE;  -- 須為 ongoing
-UPDATE trip SET status = 'completed', end_time = LOCALTIMESTAMP(0) WHERE trip_id = 171860;
-UPDATE driver SET status = 'available' WHERE user_id = 2355;
-SELECT 1 FROM payment WHERE trip_id = 171860 AND payment_status = 'succeeded';
--- 僅在前一個查詢未找到成功付款時執行。
-INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
-VALUES (171860, LOCALTIMESTAMP(0), 90.56, 'succeeded', 'cash');
+SELECT * FROM trip WHERE trip_id = :trip_id AND driver_id = :driver_id FOR UPDATE;
+-- 後端確認行程屬於本人，且目前狀態為 ongoing，否則 ROLLBACK。
+UPDATE trip SET status = 'completed', end_time = LOCALTIMESTAMP(0) WHERE trip_id = :trip_id;
+UPDATE driver SET status = 'available' WHERE user_id = :driver_id;
+INSERT INTO payment(trip_id, payment_time, amount)
+SELECT trip_id, LOCALTIMESTAMP(0), fare FROM trip WHERE trip_id = :trip_id;
 COMMIT;
 \end{lstlisting}
 
-\item \textbf{取消已媒合的叫車}：乘客在司機抵達前後、行程開始前取消。同時鎖住請求與行程，避免取消和司機更新行程狀態交錯；行程與請求都改為已取消，司機恢復可接單。若曾經收款（舊的信用卡資料），另外新增一筆退款紀錄。
+\item \textbf{取消已媒合的叫車}：乘客在司機抵達前後、行程開始前取消。同時鎖住請求與行程，避免取消和司機更新行程狀態交錯；行程與請求都改為已取消，司機恢復可接單。取消時記錄取消行為事件，不建立付款紀錄。
 \begin{lstlisting}[caption={取消已媒合的叫車}]
 BEGIN;
 SELECT * FROM ride_request WHERE request_id = 195909 AND passenger_id = 2314 FOR UPDATE;
@@ -585,7 +586,7 @@ INSERT INTO analytics_outbox ...;                         -- request_cancelled
 COMMIT;
 \end{lstlisting}
 
-\item \textbf{查詢行程紀錄}：司機與乘客最常開啟的頁面，一次取出所有行程及其請求、乘客、車輛、最新一筆付款與雙方評價。這也是系統中資料量最大的查詢，效能分析見第 \ref{subsection:performance} 節（程式碼 \ref{lst:history}）。
+\item \textbf{查詢行程紀錄}：乘客端以叫車請求為起點，查詢所有叫車紀錄及對應行程；司機端以行程為起點，查詢曾承接的行程。兩者皆整合對方使用者資訊、車輛、付款紀錄與雙向評價。每趟行程至多一筆付款，付款資料以 \code{LEFT JOIN payment p ON p.trip_id = t.trip_id} 取得；未完成或取消的行程沒有付款紀錄，因此使用 \code{LEFT JOIN}（程式碼 \ref{lst:history}）。
 
 \item \textbf{評價對方}：確認行程屬於自己且已完成後新增評價。重複評價由 \code{UNIQUE (trip_id, type)} 擋下，後端捕捉錯誤後回傳「此行程您已評價過」。以下以乘客評價為例，參數由後端綁定。
 \begin{lstlisting}[caption={評價已完成的行程}]
@@ -614,7 +615,7 @@ COMMIT;
 \subsection{資料分析功能}
 \label{subsection:analysis}
 
-以下是資料分析師直接對資料庫執行的分析，前五個使用 PostgreSQL，後兩個使用 MongoDB，完整指令在 GitHub 的 \code{analysis/sql/} 與 \code{analysis/run_mongo.py}。結果是在 2026 年 12 月 13 日以第 \ref{subsection:data} 節的資料執行所得：Q1、Q2、Q4、Q5 涵蓋一整年的模擬資料，Q3 與 N1 只看最近 30 天。這些結果描述模擬情境，不能代表實際叫車市場。
+以下是資料分析師直接對資料庫執行的分析，前五個使用 PostgreSQL，後兩個使用 MongoDB，完整指令在 GitHub 的 \code{analysis/sql/} 與 \code{analysis/run_mongo.py}。結果是在 2026 年 12 月 13 日以第 \ref{subsection:data} 節的資料執行所得：Q1、Q2、Q4、Q5 涵蓋一整年的模擬資料，Q3 與 N1 只看最近 30 天。這些結果描述模擬情境，不能代表實際叫車市場。Q2、Q4 以完成行程的車資統計，N2 使用 MongoDB 的司機定位事件。
 
 \begin{enumerate}
 \item \textbf{尖峰時段供需分析}：把一天分成六個時段，比較平日與週末各時段的叫車量、平均每日叫車數、媒合失敗（附近無司機）比例、乘客等車時間（叫車到司機抵達）與平均車資，找出需要加派司機的時段。
@@ -725,7 +726,7 @@ SELECT stage, count(*) AS cancellations,
        count(DISTINCT driver_id) AS drivers_affected, coalesce(sum(fare), 0) AS lost_fare
 FROM cancelled GROUP BY stage ORDER BY stage;
 \end{lstlisting}
-媒合前取消 5,476 筆（佔所有請求 2.79\%）。媒合後取消 6,706 筆，其中 4,430 筆發生在司機前往途中、2,276 筆發生在司機抵達後。這兩組未實現的潛在車資合計約 110 萬元。媒合前沒有行程車資，查詢未納入該階段的預估車資。
+媒合前取消 5,476 筆（佔所有請求 2.79\%）。媒合後取消 6,706 筆，其中 4,430 筆發生在司機前往途中、2,276 筆發生在司機抵達後。這兩組未實現的潛在車資合計約 110 萬元；此為未完成行程的潛在車資，並非實際退款金額。媒合前沒有行程車資，查詢未納入該階段的預估車資。
 
 \item \textbf{區域查車漏斗（MongoDB）}：以乘客「查看附近司機」的事件為起點，用 \texttt{\$lookup} 串到之後由這次查車而來的叫車事件，再串到媒合成功事件，依上車網格統計查車次數、候選人數為 0 的次數、平均候選人數、後來有叫車與後來媒合成功的次數。同一次查車可能連到多筆叫車，漏斗按查車事件計數。CLI 使用相同的事件串接方式，本節另限制查車日期自 2026 年 11 月 13 日至 12 月 13 日統計當時。
 \begin{lstlisting}[language={}, caption={N1 區域查車漏斗}]
@@ -775,7 +776,7 @@ db.booking_events.aggregate([
 \subsection{SQL 指令效能優化與索引建立分析}
 \label{subsection:performance}
 
-表 \ref{tab:indexes} 列出額外建立的索引。表中的索引以 \code{CREATE INDEX 索引名 ON 資料表(欄位)} 建立。部分唯一索引加上 \code{UNIQUE}，部分索引保留表列的 \code{WHERE} 條件。完整指令見 \code{app/schema.sql}。主鍵與一般唯一限制會自動建立索引。測量環境為一台 Windows 11 筆記型電腦上的 PostgreSQL 18.6，以 \code{EXPLAIN ANALYZE} 回報的 Execution Time 為準；每種寫法先執行一次讓資料進入快取，再連續執行五次取平均。下列時間沿用付款欄位移除前的測量。所有變化都在一筆交易中建立或移除索引，量完立即 \code{ROLLBACK}（PostgreSQL 的 DDL 可以撤回），測量腳本為 GitHub 上的 \code{analysis/benchmark.py}。
+表 \ref{tab:indexes} 列出額外建立的索引。表中的索引以 \code{CREATE INDEX 索引名 ON 資料表(欄位)} 建立。部分唯一索引加上 \code{UNIQUE}，部分索引保留表列的 \code{WHERE} 條件。完整指令見 \code{app/schema.sql}。主鍵與一般唯一限制會自動建立索引；\code{PAYMENT.trip_id} 為主鍵，PostgreSQL 會自動建立唯一索引，因此不另建付款索引。測量環境為一台 Windows 11 筆記型電腦上的 PostgreSQL 18.6，以 \code{EXPLAIN ANALYZE} 回報的 Execution Time 為準；每種寫法先執行一次讓資料進入快取，再連續執行五次取平均。所有變化都在一筆交易中建立或移除索引，量完立即 \code{ROLLBACK}（PostgreSQL 的 DDL 可以撤回），測量腳本為 GitHub 上的 \code{analysis/benchmark.py}。
 
 \begin{table}[!htb]\centering\small
 \adjustbox{max width=\columnwidth}{\begin{tabular}{lll}
@@ -785,7 +786,6 @@ db.booking_events.aggregate([
 \code{idx_request_passenger} & \code{ride_request(passenger_id, status)} & 乘客的請求、進行中的請求 \\
 \code{idx_dispatch_driver} & \code{dispatch_notification(driver_id, response_status)} & 司機待回應的通知 \\
 \code{idx_trip_driver} & \code{trip(driver_id, status)} & 司機的行程、進行中的行程 \\
-\code{idx_payment_trip} & \code{payment(trip_id, payment_id)} & 每筆行程最新的付款（本節新增） \\
 \code{idx_vehicle_one_in_use} & \code{vehicle(driver_id) WHERE is_in_use}（Unique） & 每位司機至多一輛使用中的車 \\
 \code{idx_analytics_outbox_pending} & \code{analytics_outbox(occurred_at, event_id) WHERE published_at IS NULL} & 待同步的事件 \\
 \bottomrule
@@ -794,57 +794,22 @@ db.booking_events.aggregate([
 \label{tab:indexes}
 \end{table}
 
-\subsubsection{行程紀錄查詢：補上 payment 的索引}
+\subsubsection{司機輪詢目前行程：\code{idx_trip_driver}}
 
-行程紀錄頁是乘客與司機最常開啟、也是讀取資料最多的頁面。以司機為例（程式碼 \ref{lst:history}），它要取出該司機的所有行程，並為每一筆行程找出請求、乘客、車輛、雙方評價，以及「最新一筆付款」。我們以行程最多的司機（1,577 趟）與請求最多的乘客（2,644 筆）測試，全平台共有 172,218 趟行程與 165,512 筆付款。
-
-\begin{lstlisting}[caption={司機行程紀錄查詢（節錄）}, label={lst:history}]
-SELECT t.*, r.request_time, ..., p.payment_status, p.payment_time,
-       given.score AS given_score, received.score AS received_score
-FROM trip t JOIN ride_request r USING (request_id)
-JOIN app_user u ON u.user_id = r.passenger_id
-LEFT JOIN vehicle v ON v.license_plate = t.license_plate
-LEFT JOIN LATERAL (SELECT payment_status, payment_time FROM payment
-                   WHERE trip_id = t.trip_id ORDER BY payment_id DESC LIMIT 1) p ON TRUE
-LEFT JOIN rating given    ON given.trip_id = t.trip_id    AND given.type = 'driver'
-LEFT JOIN rating received ON received.trip_id = t.trip_id AND received.type = 'passenger'
-WHERE t.driver_id = 2046
-ORDER BY r.request_time DESC, t.trip_id DESC;
-\end{lstlisting}
-
-原本的寫法 A 平均需要 \textbf{20.9 秒}，乘客的行程紀錄更要 35.4 秒，網頁實際上已經打不開。從執行計畫可以看到，\code{trip}、\code{ride_request}、\code{rating} 都透過索引查找；問題出在 \code{LATERAL} 子查詢：\code{payment} 上沒有 \code{trip_id} 的索引，因此每一趟行程都要循序掃描一次整張 16.5 萬筆的 \code{payment}（計畫中顯示 \code{loops=1577}），累計掃描約 2.6 億筆資料列，只為了找到 1,577 筆付款。我們比較了兩種改善方式：
-\begin{itemize}
-\item \textbf{寫法 B：改寫 SQL}。把 \code{LATERAL} 換成先用 \code{SELECT DISTINCT ON (trip_id) ... ORDER BY trip_id, payment_id DESC} 一次取出每筆行程的最新付款，再以 hash join 合併。不需要索引，整張 \code{payment} 只讀一次，平均降到 319 毫秒，但這個成本仍會隨全平台的付款數成長。
-\item \textbf{寫法 C：建立索引}。保留原本的寫法，新增 \code{CREATE INDEX idx_payment_trip ON payment(trip_id, payment_id)}。索引已經依 \code{trip_id} 再依 \code{payment_id} 排序，\code{LATERAL} 子查詢可以直接從索引倒著讀出最新一筆，不需要排序，平均降到 147 毫秒，比原本快約 140 倍；乘客行程紀錄則快約 280 倍。
-\end{itemize}
+司機端每 3 秒輪詢一次目前行程，查詢只回傳 0 或 1 筆。索引 \code{CREATE INDEX idx_trip_driver ON trip(driver_id, status)} 直接支援這項需求。260 位司機每 3 秒輪詢一次約為每秒 87 次請求，這項測試只量查詢執行時間。實測結果如表 \ref{tab:perf}。
 
 \begin{table}[!htb]\centering\small
-\adjustbox{max width=\columnwidth}{\begin{tabular}{llrrrrrr}
+\adjustbox{max width=\columnwidth}{\begin{tabular}{lrrrrrr}
 \toprule
-查詢 & 寫法 & 第 1 次 & 第 2 次 & 第 3 次 & 第 4 次 & 第 5 次 & 平均 \\
+寫法 & 第 1 次 & 第 2 次 & 第 3 次 & 第 4 次 & 第 5 次 & 平均 \\
 \midrule
-\multirow{4}{*}{司機行程紀錄} & A：原本（\code{LATERAL}，無索引） & 25,779.9 & 17,937.8 & 19,778.5 & 20,751.3 & 20,267.7 & 20,903.0 \\
- & B：改寫為 \code{DISTINCT ON} & 263.7 & 350.0 & 247.0 & 477.8 & 258.4 & 319.4 \\
- & C：A ＋ \code{idx_payment_trip} & 139.1 & 146.2 & 149.3 & 148.0 & 152.2 & 147.0 \\
- & D：C 再移除 \code{idx_trip_driver} & 155.1 & 246.2 & 148.8 & 149.2 & 159.0 & 171.7 \\
-\midrule
-\multirow{3}{*}{乘客行程紀錄} & A：原本 & 33,175.0 & 40,767.4 & 34,371.0 & 33,790.0 & 34,741.7 & 35,369.0 \\
- & C：A ＋ \code{idx_payment_trip} & 109.0 & 102.9 & 102.0 & 106.4 & 213.0 & 126.6 \\
- & D：C 再移除 \code{idx_request_passenger} & 95.2 & 98.1 & 98.9 & 95.1 & 100.8 & 97.6 \\
-\midrule
-\multirow{2}{*}{司機輪詢目前行程} & 有 \code{idx_trip_driver} & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 \\
- & 移除 \code{idx_trip_driver} & 98.0 & 94.1 & 101.7 & 96.6 & 100.4 & 98.2 \\
+有 \code{idx_trip_driver} & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 \\
+移除 \code{idx_trip_driver} & 98.0 & 94.1 & 101.7 & 96.6 & 100.4 & 98.2 \\
 \bottomrule
 \end{tabular}}
-\caption{各查詢的執行時間（毫秒）}
+\caption{司機輪詢目前行程的執行時間（毫秒）}
 \label{tab:perf}
 \end{table}
-
-我們最後採用寫法 C，把索引加入 \code{schema.sql}，並在後端啟動時對既有資料庫執行 \code{CREATE INDEX IF NOT EXISTS}。原因是「依行程找付款」不只出現在行程紀錄，行程詳情、完成行程與取消時的退款檢查也都會用到，建一個索引就能讓所有這類查詢受益；而 \code{payment} 只會新增、不會修改，維護索引的成本很低。
-
-\subsubsection{既有索引的效果：行程紀錄與目前行程}
-
-移除既有索引後，行程紀錄的平均執行時間在司機端從 147.0 增至 171.7 毫秒，在乘客端從 126.6 降至 97.6 毫秒。各次測量有波動。司機輪詢目前行程的查詢只回傳 0 或 1 筆，移除 \code{(driver_id, status)} 索引後，執行時間從約 0.03 增至 98.2 毫秒。260 位司機每 3 秒輪詢一次約為每秒 87 次請求，這項測試只量查詢執行時間。
 
 \subsubsection{MongoDB 查詢的優化}
 
@@ -873,7 +838,7 @@ def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_i
 \begin{itemize}
 \item \textbf{註冊}：新增 \code{app_user} 與 \code{passenger}／\code{driver}。駕照號碼重複時整筆撤回，不會留下沒有身分的帳號。
 \item \textbf{建立請求、司機回應、派單逾時}：請求、派單通知、司機狀態、行程與行為事件必須一起改變。例如接單時若建立行程失敗，請求不能停在 \code{matched}、司機也不能停在 \code{busy}，否則乘客與司機都會卡住。
-\item \textbf{完成行程與取消}：行程狀態、司機狀態與付款（或退款）紀錄一起寫入，現金行程完成時會一併建立所需付款紀錄，取消時也會一併更新司機狀態。
+\item \textbf{完成行程與取消}：完成行程時，行程狀態、司機狀態及現金收款紀錄必須在同一筆交易中更新；若任一操作失敗，整筆交易撤回。行程列鎖與狀態檢查避免重複完成，\code{PAYMENT.trip_id} 主鍵防止重複付款；取消時一併更新請求、行程與司機狀態，不建立付款紀錄，取消與完成不會產生不一致的結果。
 \item \textbf{車輛的新增、切換與刪除}：切換車輛要先取消舊車的使用中、再設定新車，兩個 \code{UPDATE} 之間不能被看見只有零輛或兩輛使用中的狀態。
 \item \textbf{行為事件}：事件與業務資料在同一筆交易中寫入 \code{analytics_outbox}，交易撤回時事件也一起消失（第 \ref{subsection:nosql} 節）。同步時 PostgreSQL 交易只控制 outbox 的鎖定與同步標記。MongoDB 已寫入的文件會保留，即使 PostgreSQL 撤回。重試時按 UUID 做冪等 upsert，將兩個資料庫同步至最終一致。
 \end{itemize}
@@ -895,6 +860,7 @@ def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_i
 乘客同時送出多筆請求 & 該乘客的 \code{passenger} 列 & -- \\
 司機同時接受兩筆不同的請求 & 該司機的 \code{driver} 列 & 狀態檢查必須為 \code{available} \\
 乘客取消與司機更新行程同時發生 & 該筆 \code{trip} & 狀態檢查（行程中不可取消） \\
+重複完成行程、完成與取消同時發生 & 該筆 \code{trip} & \raggedright 完成時須為 \code{ongoing}；\code{payment} 主鍵擋重複收款 \tabularnewline
 司機切換車輛與接單同時發生 & 該司機的 \code{driver} 列 & \code{UNIQUE (driver_id) WHERE is_in_use} \\
 多個事件同步程式同時執行 & \code{FOR UPDATE SKIP LOCKED} & MongoDB 以事件 UUID upsert \\
 \bottomrule
@@ -925,9 +891,12 @@ def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_i
 
 這些操作以列鎖同步待修改的請求、行程或使用者資料，資料庫在交易結束時釋放鎖。涉及同一筆請求的流程先鎖請求列，以降低競爭及死結風險。\code{trip.request_id} 的唯一限制也會擋下第二筆行程。
 
+\textbf{付款一致性。}完成行程以 \code{SELECT ... FOR UPDATE} 鎖定行程，確認狀態為 \code{ongoing} 才能完成；取消同樣鎖定該筆行程，且只允許 \code{assigned} 或 \code{arrived}，因此兩者不會同時成立，取消的行程不會留下收款紀錄。即使重複送出完成請求，\code{PAYMENT.trip_id} 的主鍵也會擋下第二筆收款紀錄。此情境尚未納入下述併行測試。
+
 \textbf{驗證。}我們寫了 \code{analysis/concurrency_demo.py}，以多個執行緒、各自的資料庫連線，在同一瞬間（以 barrier 同步）送出衝突的操作。10 位司機同時接受同一筆請求，結果只有 1 位成功、9 位收到「此請求已無法回應」，資料庫中該請求只有 1 筆行程、1 位司機是任務中；同一位乘客同時送出 10 筆叫車，同樣只有 1 筆成功，其餘 9 筆收到「您已有一筆尚未完成的叫車請求」。最慢的一筆在 100 毫秒內完成，測試後也能正常建立新請求。
 
 % ============================================================
+\clearpage
 \section{分工資訊}
 
 \begin{table}[!htb]\centering\small

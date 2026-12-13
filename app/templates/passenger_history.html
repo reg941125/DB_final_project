@@ -37,9 +37,10 @@
                   <span class="record-row-end">
                     <strong class="record-row-amount">NT${{ '{:,.0f}'.format(h.fare if h.fare is not none else h.estimated_fare) }}</strong>
                     <span class="record-row-note">
-                      {%- if h.payment_status == 'refunded' %}{{ h.payment_type|zh }} · 已退款
-                      {%- elif h.payment_type %}{{ h.payment_type|zh }}
+                      {%- if h.payment_type == 'cash' and h.payment_status == 'succeeded' %}現金
+                      {%- elif h.payment_status %}歷史付款紀錄
                       {%- elif h.category == 'active' %}現金
+                      {%- elif h.trip_status == 'completed' %}尚無收款紀錄
                       {%- else %}未收費{% endif -%}
                     </span>
                   </span>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, rating, star_input, ride_record_status, payment_record_status, rating_score, vehicle_swatch, show_time, route_stop, review_entry %}
+{% from "_ui.html" import icon, rating, star_input, ride_record_status, payment_record_status, payment_method, payment_entry_label, rating_score, vehicle_swatch, show_time, route_stop, review_entry %}
 {% block page_class %}record-detail-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
@@ -61,7 +61,7 @@
       <h2>{{ icon('wallet') }} 付款資訊</h2>
       <p class="record-amount">NT${{ '{:,.0f}'.format(fare) }}</p>
       <dl class="kv">
-        <dt>付款方式</dt><dd>{{ record.payment_type|zh if record.payment_type else ('現金' if status in ('assigned', 'arrived', 'ongoing') else '—') }}</dd>
+        <dt>付款方式</dt><dd>{{ payment_method(record) }}</dd>
         <dt>付款狀態</dt><dd>{{ payment_record_status(record) }}</dd>
       </dl>
       {% if payments %}
@@ -69,13 +69,13 @@
           {% for p in payments %}
             <li>
               <span class="muted">{{ show_time(p.payment_time) }}</span>
-              <span>{{ {'succeeded': '扣款' if p.payment_type == 'card' else '收款', 'refunded': '退款', 'failed': '付款失敗', 'pending': '處理中'}.get(p.payment_status, p.payment_status) }}</span>
+              <span>{{ payment_entry_label(p) }}</span>
               <strong>{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
             </li>
           {% endfor %}
         </ol>
       {% else %}
-        <p class="muted">{{ '現金將於行程完成時收取。' if status in ('assigned', 'arrived', 'ongoing') else '尚無付款紀錄。' }}</p>
+        <p class="muted">{{ '行程完成時將自動登記現金收款。' if status in ('assigned', 'arrived', 'ongoing') else '尚無付款紀錄。' }}</p>
       {% endif %}
     </section>
     {% if status == 'completed' %}
