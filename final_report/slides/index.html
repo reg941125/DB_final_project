@@ -280,14 +280,14 @@ pre.code .s { color: var(--orange-ink); }
 <section class="slide" data-ch="1">
   <h2 class="title">系統目標、使用者與功能</h2>
   <div class="body col" style="gap:20px;justify-content:center">
-    <p class="lead">即時媒合附近司機，確保一單一車，並找出供需缺口。</p>
+    <p class="lead">即時媒合附近司機，確保一單一司機，並找出供需缺口。</p>
     <div class="card" style="display:grid;grid-template-columns:200px 1fr;align-items:center;gap:20px;padding:22px 28px">
       <div class="with-tile"><div class="tile"><svg class="icon"><use href="#i-user"/></svg></div><div><h3>乘客</h3><p class="caption">一般使用者</p></div></div>
       <div class="flow tight" style="gap:10px">
         <span class="pill grow">設定地點</span><svg class="icon arrow"><use href="#i-arrow"/></svg>
         <span class="pill grow">查車／叫車</span><svg class="icon arrow"><use href="#i-arrow"/></svg>
         <span class="pill grow">追蹤行程</span><svg class="icon arrow"><use href="#i-arrow"/></svg>
-        <span class="pill grow">收款紀錄與評價</span>
+        <span class="pill grow">付款紀錄與評價</span>
       </div>
     </div>
     <div class="card" style="display:grid;grid-template-columns:200px 1fr;align-items:center;gap:20px;padding:22px 28px">
@@ -304,7 +304,7 @@ pre.code .s { color: var(--orange-ink); }
     <p class="card-label" style="margin:6px 0 -8px">挑戰與解法</p>
     <div class="cols-3" style="gap:16px">
       <div class="card with-tile" style="padding:18px 22px"><div class="tile sm"><svg class="icon"><use href="#i-pin"/></svg></div><div><h3 style="font-size:24px">司機位置不斷變動</h3><p class="caption" style="color:var(--blue-ink)">Redis ＋ H3 區域搜尋</p></div></div>
-      <div class="card with-tile" style="padding:18px 22px"><div class="tile sm"><svg class="icon"><use href="#i-lock"/></svg></div><div><h3 style="font-size:24px">多位司機同時搶單</h3><p class="caption" style="color:var(--blue-ink)">交易 ＋ 列鎖，一單一車</p></div></div>
+      <div class="card with-tile" style="padding:18px 22px"><div class="tile sm"><svg class="icon"><use href="#i-lock"/></svg></div><div><h3 style="font-size:24px">多位司機同時搶單</h3><p class="caption" style="color:var(--blue-ink)">交易 ＋ 列鎖，一單一司機</p></div></div>
       <div class="card with-tile" style="padding:18px 22px"><div class="tile sm"><svg class="icon"><use href="#i-chart"/></svg></div><div><h3 style="font-size:24px">區域供需不均</h3><p class="caption" style="color:var(--blue-ink)">逐圈擴大搜尋 ＋ 行為分析</p></div></div>
     </div>
   </div>
@@ -325,10 +325,10 @@ pre.code .s { color: var(--orange-ink); }
     <div class="col" style="gap:36px;padding-left:80px">
       <ol class="steps">
         <li><div><h3>先通知第 1 圈的司機</h3></div></li>
-        <li><div><h3>全部拒絕或 30 秒逾時就擴圈</h3><p class="note">最多 3 圈，仍無人則「附近無司機」</p></div></li>
+        <li><div><h3>無候選司機，<br>或本輪通知皆遭拒絕或逾時，則擴圈</h3><p class="note">最多 3 圈，仍無人則「附近無司機」</p></div></li>
         <li><div><h3>第一位接受者成立行程</h3><p class="note">其他未回應的通知失效</p></div></li>
       </ol>
-      <div class="flow" style="gap:12px;flex-wrap:wrap"><span class="caption" style="font-weight:600">候選條件</span><span class="tag">可接單</span><span class="tag">位置未過期</span><span class="tag">尚未被通知過</span></div>
+      <div class="col" style="gap:12px"><span class="caption" style="font-weight:600">候選條件</span><div class="flow" style="gap:12px"><span class="tag">可接單</span><span class="tag">位置未過期</span><span class="tag">有未刪除車輛</span><span class="tag">尚未被通知過</span></div></div>
     </div>
   </div>
 </section>
@@ -428,7 +428,7 @@ pre.code .s { color: var(--orange-ink); }
     <div class="col" style="gap:16px">
       <div class="card grow col" style="gap:12px;padding:20px 24px;justify-content:center">
         <h3 style="font-size:24px">請求與行程分離</h3>
-        <div class="flow" style="gap:8px"><span class="chip">RIDE_REQUEST</span><span class="kv">1 : 1</span><span class="chip">TRIP</span></div>
+        <div class="flow" style="gap:8px"><span class="chip">RIDE_REQUEST</span><span class="kv">1 : 0..1</span><span class="chip">TRIP</span></div>
         <p class="caption">未媒合的請求不產生行程</p>
       </div>
       <div class="card grow col" style="gap:12px;padding:20px 24px;justify-content:center">
@@ -449,52 +449,51 @@ pre.code .s { color: var(--orange-ink); }
   <h2 class="title">把業務規則交給資料庫</h2>
   <div class="body col" style="gap:14px">
     <div class="cols-2 grow" style="grid-template-rows:1fr 1fr;gap:18px">
-      <div class="card col" style="gap:0;padding:18px 24px;justify-content:space-evenly">
-        <div class="col" style="gap:14px">
+      <div class="card col" style="gap:0;padding:18px 24px;justify-content:center">
         <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">dispatch_notification</h3><span class="tag">複合主鍵</span></div>
+        <div class="col" style="gap:18px;margin-top:36px">
         <div class="mtable" style="margin-top:0"><span class="pk hl">request_id</span><span class="pk hl">driver_id</span><span>notified_at</span><span>response_status</span></div>
-        </div>
-        <div class="divider"></div>
+        <div class="divider" style="margin:0"></div>
         <div class="col" style="gap:8px">
         <div class="rule ok"><svg class="icon"><use href="#i-check"/></svg><span>同一請求對同一司機只通知一次</span></div>
         <div class="rule no"><svg class="icon"><use href="#i-x"/></svg><span>重複通知同一司機 → 主鍵衝突</span></div>
         </div>
-      </div>
-      <div class="card col" style="gap:0;padding:18px 24px;justify-content:space-evenly">
-        <div class="col" style="gap:14px">
-        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">trip</h3><span class="tag">UNIQUE (request_id)</span></div>
-        <div class="mtable" style="margin-top:0"><span class="pk">trip_id</span><span class="hl">request_id</span><span>license_plate</span><span>fare</span><span>status</span></div>
         </div>
-        <div class="divider"></div>
+      </div>
+      <div class="card col" style="gap:0;padding:18px 24px;justify-content:center">
+        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">trip</h3><span class="tag">UNIQUE (request_id)</span></div>
+        <div class="col" style="gap:18px;margin-top:36px">
+        <div class="mtable" style="margin-top:0"><span class="pk">trip_id</span><span class="hl">request_id</span><span>license_plate</span><span>fare</span><span>status</span></div>
+        <div class="divider" style="margin:0"></div>
         <div class="col" style="gap:8px">
         <div class="rule ok"><svg class="icon"><use href="#i-check"/></svg><span>一筆請求最多一趟行程</span></div>
         <div class="rule no"><svg class="icon"><use href="#i-x"/></svg><span>同一請求建立第二趟 → 違反 UNIQUE</span></div>
         </div>
-      </div>
-      <div class="card col" style="gap:0;padding:18px 24px;justify-content:space-evenly">
-        <div class="col" style="gap:14px">
-        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">rating</h3><span class="tag">UNIQUE (trip_id, type)</span></div>
-        <div class="mtable" style="margin-top:0"><span class="pk">rating_id</span><span class="hl">trip_id</span><span class="hl">type</span><span>score</span><span>comment</span></div>
         </div>
-        <div class="divider"></div>
+      </div>
+      <div class="card col" style="gap:0;padding:18px 24px;justify-content:center">
+        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">rating</h3><span class="tag">UNIQUE (trip_id, type)</span></div>
+        <div class="col" style="gap:18px;margin-top:36px">
+        <div class="mtable" style="margin-top:0"><span class="pk">rating_id</span><span class="hl">trip_id</span><span class="hl">type</span><span>score</span><span>comment</span></div>
+        <div class="divider" style="margin:0"></div>
         <div class="col" style="gap:8px">
-        <div class="rule ok"><svg class="icon"><use href="#i-check"/></svg><span>乘客、司機各評一次</span></div>
+        <div class="rule ok"><svg class="icon"><use href="#i-check"/></svg><span>乘客、司機各至多評價一次</span></div>
         <div class="rule no"><svg class="icon"><use href="#i-x"/></svg><span>同一方重複評價 → 違反 UNIQUE</span></div>
         </div>
-      </div>
-      <div class="card col" style="gap:0;padding:18px 24px;justify-content:space-evenly">
-        <div class="col" style="gap:14px">
-        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">vehicle</h3><span class="tag">部分唯一索引</span></div>
-        <div class="mtable" style="margin-top:0"><span class="pk">license_plate</span><span class="hl">driver_id</span><span class="hl">is_in_use</span><span>deleted_at</span></div>
         </div>
-        <div class="divider"></div>
+      </div>
+      <div class="card col" style="gap:0;padding:18px 24px;justify-content:center">
+        <div class="flow" style="justify-content:space-between"><h3 class="mono" style="font-size:24px">vehicle</h3><span class="tag">UNIQUE (driver_id) WHERE is_in_use</span></div>
+        <div class="col" style="gap:18px;margin-top:36px">
+        <div class="mtable" style="margin-top:0"><span class="pk">license_plate</span><span class="hl">driver_id</span><span class="hl">is_in_use</span><span>deleted_at</span></div>
+        <div class="divider" style="margin:0"></div>
         <div class="col" style="gap:8px">
         <div class="rule ok"><svg class="icon"><use href="#i-check"/></svg><span>每位司機至多一輛使用中的車</span></div>
         <div class="rule no"><svg class="icon"><use href="#i-x"/></svg><span>同時啟用兩輛車 → 違反唯一索引</span></div>
         </div>
+        </div>
       </div>
     </div>
-    <p class="caption">共 11 個關聯，含舊版相容的 driver_location 與 outbox 佇列 analytics_outbox；完整綱要見書面報告。</p>
   </div>
 </section>
 
@@ -546,7 +545,7 @@ pre.code .s { color: var(--orange-ink); }
         <p class="note">舊行程仍查得到當時的車牌</p>
       </div>
       <div class="card col" style="gap:20px;padding:26px 28px;justify-content:center">
-        <div class="with-tile" style="gap:14px"><div class="tile sm"><svg class="icon"><use href="#i-receipt"/></svg></div><h3>退款另存一筆</h3></div>
+        <div class="with-tile" style="gap:14px"><div class="tile sm"><svg class="icon"><use href="#i-receipt"/></svg></div><h3>歷史非現金行程：<br>退款另存一筆</h3></div>
         <div class="flow" style="gap:8px"><span class="tag green">succeeded</span><span class="kv">＋</span><span class="tag">refunded</span></div>
         <p class="note">原收款紀錄保留，只新增</p>
       </div>
@@ -587,19 +586,23 @@ pre.code .s { color: var(--orange-ink); }
     <div class="cols-2 grow">
       <div class="card col" style="gap:16px;padding:24px 28px">
         <div class="flow" style="justify-content:space-between"><div class="with-tile" style="gap:14px"><div class="tile sm"><svg class="icon"><use href="#i-pin"/></svg></div><h3>寫入：司機回報位置</h3></div><span class="tag">SET＋TTL</span></div>
+<div class="col" style="gap:16px;margin:auto 0">
 <pre class="code" style="font-size:18px;padding:16px 20px"><span class="k">SET</span> …:driver:location:2355
     { latitude, longitude, updated_at }
     <span class="k">EX</span> 60</pre>
         <p class="caption">同一司機只留最新一筆，不累積歷史</p>
+        </div>
       </div>
       <div class="card col" style="gap:16px;padding:24px 28px">
         <div class="flow" style="justify-content:space-between"><div class="with-tile" style="gap:14px"><div class="tile sm"><svg class="icon"><use href="#i-map"/></svg></div><h3>讀取：派單時</h3></div><span class="tag">MGET</span></div>
+        <div class="col" style="gap:16px;margin:auto 0">
         <ol class="steps sm" style="gap:12px">
           <li><div><p class="note" style="color:var(--text);margin:0">PostgreSQL 篩出可接單司機</p></div></li>
           <li><div><p class="note" style="color:var(--text);margin:0">Redis MGET 一次取回位置</p></div></li>
           <li><div><p class="note" style="color:var(--text);margin:0">計算 H3，依圈分組</p></div></li>
         </ol>
         <p class="caption">接單資格仍由 PostgreSQL 確認，Redis 不取代交易資料庫</p>
+        </div>
       </div>
     </div>
   </div>
@@ -754,7 +757,7 @@ pre.code .s { color: var(--orange-ink); }
         <div class="vrow"><i>A</i><span>原始寫法</span><b>20,903<small>ms</small></b></div>
         <div class="vrow"><i>B</i><span>改寫為 DISTINCT ON</span><b>319.4<small>ms</small></b></div>
         <div class="vrow hi"><i>C</i><span>A ＋ 索引 <span class="mono">idx_payment_trip</span>　<span class="tag" style="height:28px;font-size:16px;padding:0 10px;background:#fff">採用</span></span><b class="accent">147.0<small>ms</small></b></div>
-        <p class="caption" style="margin-top:6px">索引建在 payment(trip_id, payment_id)；EXPLAIN ANALYZE 五次平均</p>
+        <p class="caption" style="margin-top:6px">索引建在 payment(trip_id, payment_id)；EXPLAIN ANALYZE 五次平均<br>註：PostgreSQL 數據為移除請求付款方式欄位前的測量結果</p>
       </div>
     </div>
     <div class="col" style="gap:16px">
@@ -767,7 +770,7 @@ pre.code .s { color: var(--orange-ink); }
       <div class="card grow col" style="gap:12px;padding:22px 26px;justify-content:center">
         <div class="flow" style="justify-content:space-between"><h3 style="font-size:24px">N1 區域查車漏斗</h3><span class="tag">MongoDB</span></div>
         <div class="stat" style="font-size:44px;white-space:nowrap">&gt;10 分 → <span class="accent">約 3 s</span></div>
-        <p class="caption">空結果改填 [-1]，避免全表比對</p>
+        <p class="caption">空結果改填 [-1]，避免無效的缺值比對</p>
       </div>
     </div>
   </div>
