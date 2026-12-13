@@ -37,7 +37,7 @@
                     <span class="record-row-note{{ ' is-todo' if t.needs_rating }}">
                       {%- if t.needs_rating %}待評價
                       {%- elif t.status == 'cancelled' %}未收費
-                      {%- elif t.status == 'completed' %}{{ t.payment_type|zh }}
+                      {%- elif t.payment_type %}{{ t.payment_type|zh }}
                       {%- else %}進行中{% endif -%}
                     </span>
                   </span>

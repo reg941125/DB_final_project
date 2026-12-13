@@ -6,8 +6,8 @@ __pycache__/
 .DS_Store
 
 # LaTeX build artifacts
-report/*.aux
-report/*.log
-report/*.out
-report/*.toc
-report/*.synctex.gz
+/final_report/**/*.aux
+/final_report/**/*.log
+/final_report/**/*.out
+/final_report/**/*.toc
+/final_report/**/*.synctex.gz

@@ -80,7 +80,7 @@ def create_app(database_url=None):
         dbm.init_db(app.config["DATABASE_URL"])
     else:
         dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
-        dbm.ensure_payment_choice(app.config["DATABASE_URL"])
+        dbm.remove_request_payment_type(app.config["DATABASE_URL"])
         dbm.ensure_trip_timeline(app.config["DATABASE_URL"])
         with dbm.connect(app.config["DATABASE_URL"]) as conn:
             conn.execute(analytics.OUTBOX_DDL)
@@ -270,7 +270,10 @@ def create_app(database_url=None):
                 (active["request_id"],)).fetchone()["n"]
             info["trip"] = db.execute(
                 """SELECT t.*, u.name AS driver_name, u.phone_number AS driver_phone,
-                           v.brand, v.model, v.color
+                           v.brand, v.model, v.color,
+                           (SELECT payment_type FROM payment
+                            WHERE trip_id = t.trip_id AND payment_status = 'succeeded'
+                            ORDER BY payment_id DESC LIMIT 1) AS paid_with
                    FROM trip t JOIN app_user u ON u.user_id = t.driver_id
                    JOIN vehicle v ON v.license_plate = t.license_plate
                    WHERE t.request_id=%s""", (active["request_id"],)).fetchone()
@@ -290,14 +293,14 @@ def create_app(database_url=None):
         history = db.execute(
             """SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
                       t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
-                      p.payment_status, p.payment_time,
+                      p.payment_status, p.payment_time, p.payment_type,
                       given.score AS given_score, given.comment AS given_comment,
                       received.score AS received_score, received.comment AS received_comment
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
                LEFT JOIN app_user u ON u.user_id=t.driver_id
                LEFT JOIN vehicle v ON v.license_plate=t.license_plate
                LEFT JOIN LATERAL (
-                   SELECT payment_status, payment_time FROM payment
+                   SELECT payment_status, payment_time, payment_type FROM payment
                    WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
                ) p ON TRUE
                LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'
@@ -356,8 +359,7 @@ def create_app(database_url=None):
         def go():
             plat, plng = place("pickup")
             dlat, dlng = place("dest")
-            # Cash is the only payment method offered to passengers.
-            return svc.create_request(dbm.get_db(), locations, session["user_id"], plat, plng, dlat, dlng, "cash",
+            return svc.create_request(dbm.get_db(), locations, session["user_id"], plat, plng, dlat, dlng,
                                       search_id=request.form.get("search_id"))
         rid = guarded(go)
         return redirect(url_for("passenger", ride=rid))
@@ -433,16 +435,16 @@ def create_app(database_url=None):
     def driver_records(db, uid, tid=None):
         history = db.execute(
             """SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-                      r.destination_longitude, r.estimated_fare, r.payment_type, r.passenger_id,
+                      r.destination_longitude, r.estimated_fare, r.passenger_id,
                       u.name AS passenger_name, v.brand, v.model, v.color,
-                      p.payment_status, p.payment_time,
+                      p.payment_status, p.payment_time, p.payment_type,
                       given.score AS given_score, given.comment AS given_comment,
                       received.score AS received_score, received.comment AS received_comment
                FROM trip t JOIN ride_request r USING(request_id)
                JOIN app_user u ON u.user_id=r.passenger_id
                LEFT JOIN vehicle v ON v.license_plate=t.license_plate
                LEFT JOIN LATERAL (
-                   SELECT payment_status, payment_time FROM payment
+                   SELECT payment_status, payment_time, payment_type FROM payment
                    WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
                ) p ON TRUE
                LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'

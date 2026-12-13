@@ -49,7 +49,7 @@
     <h2>{{ icon('wallet') }} 收款資訊</h2>
     <p class="record-amount">NT${{ '{:,.0f}'.format(fare) }}</p>
     <dl class="kv">
-      <dt>付款方式</dt><dd>{{ record.payment_type|zh }}</dd>
+      <dt>付款方式</dt><dd>{{ record.payment_type|zh if record.payment_type else ('現金' if record.category == 'active' else '—') }}</dd>
       <dt>付款狀態</dt><dd>{{ payment_record_status(record) }}</dd>
     </dl>
     {% if payments %}
@@ -63,7 +63,7 @@
         {% endfor %}
       </ol>
     {% else %}
-      <p class="muted">{{ '現金將於行程完成時收取。' if record.payment_type == 'cash' else '尚無付款紀錄。' }}</p>
+      <p class="muted">{{ '現金將於行程完成時收取。' if record.category == 'active' else '尚無付款紀錄。' }}</p>
     {% endif %}
   </section>
 

@@ -81,7 +81,7 @@ def main():
         locations.set(d, *PICKUP)
     conn.execute("UPDATE driver SET status='available' WHERE user_id=ANY(%s)", (drivers,))
     try:
-        rid = svc.create_request(conn, locations, passenger, *PICKUP, *DEST, "cash")
+        rid = svc.create_request(conn, locations, passenger, *PICKUP, *DEST)
         notified = conn.execute("SELECT count(*) AS n FROM dispatch_notification WHERE request_id=%s",
                                 (rid,)).fetchone()["n"]
         print(f"情境一：{args.threads} 位司機同時接受請求 {rid}（已通知 {notified} 位）")
@@ -93,7 +93,7 @@ def main():
         svc.cancel_request(conn, passenger, rid)
 
         print(f"情境二：同一位乘客同時送出 {args.threads} 筆叫車")
-        summary(race(args.threads, lambda c, i: svc.create_request(c, locations, passenger, *PICKUP, *DEST, "cash")))
+        summary(race(args.threads, lambda c, i: svc.create_request(c, locations, passenger, *PICKUP, *DEST)))
         active = conn.execute("""SELECT count(*) AS n FROM ride_request
                                  WHERE passenger_id=%s AND status='pending'""", (passenger,)).fetchone()["n"]
         print(f"  資料庫：此乘客進行中的請求 {active} 筆")

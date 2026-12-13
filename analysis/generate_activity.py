@@ -97,7 +97,7 @@ def run_session(conn, locations, rng, passenger_id):
     search_id = nearby_check(conn, locations, passenger_id, plat, plng) if rng.random() < 0.8 else None
     if rng.random() < 0.25:          # only looked at the map
         return "browse"
-    rid = svc.create_request(conn, locations, passenger_id, plat, plng, dlat, dlng, "cash", search_id=search_id)
+    rid = svc.create_request(conn, locations, passenger_id, plat, plng, dlat, dlng, search_id=search_id)
     while True:
         req = conn.execute("SELECT status FROM ride_request WHERE request_id=%s", (rid,)).fetchone()
         if req["status"] != "pending":

@@ -62,7 +62,7 @@ Test-NetConnection 127.0.0.1 -Port 27017 -InformationLevel Quiet
 
 ## 4. 啟動網站
 
-在專案根目錄開啟 PowerShell。第一次設定時，從 [`.env.example`](../.env.example) 複製一份 `.env`，並在 `DATABASE_URL` 填入自己的 PostgreSQL 密碼。已有 `.env` 就沿用。Redis 和 MongoDB 使用上表的位址及連接埠時，可以使用專案預設值。
+在專案根目錄開啟 PowerShell。第一次設定時，從 [`.env.example`](.env.example) 複製一份 `.env`，並在 `DATABASE_URL` 填入自己的 PostgreSQL 密碼。已有 `.env` 就沿用。Redis 和 MongoDB 使用上表的位址及連接埠時，可以使用專案預設值。
 
 ```powershell
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }

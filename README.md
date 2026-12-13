@@ -39,7 +39,7 @@ Flask + PostgreSQL + Redis + MongoDB + H3 六邊形網格媒合。
 
 ## 執行
 
-在 Windows 上可參考[本機資料庫啟動指南](docs/local-databases.md)，依序啟動 PostgreSQL、Redis 和 MongoDB。
+在 Windows 上可參考[本機資料庫啟動指南](local-databases.md)，依序啟動 PostgreSQL、Redis 和 MongoDB。
 
 本機需要 Python、PostgreSQL 和可連線的 Redis 伺服器。Windows 上可用 Docker Desktop（Linux containers）啟動 Redis。若已有 Redis，直接把 `.env` 的 `REDIS_URL` 指向既有服務即可。
 
@@ -164,7 +164,7 @@ mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
 - `trip` 新增 `arrived_at`（司機抵達上車點時間，供分析用）；接單時間可由 `dispatch_notification.responded_at` 取得。
 - 地圖僅標示直線連線，沒有實際道路路徑規劃（車資也是直線距離）。
 
-## 待辦事項(對照課程規範 `DB115-1_project_guidelines.pdf`)
+## 待辦事項(對照[課程規範](final_report/DB115-1_project_guidelines.pdf))
 截止：完整報告、系統、影片 **12/14 (一) 23:59**；現場展示 12/16。
 
 ### 必須補(規範明確要求)

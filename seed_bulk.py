@@ -317,7 +317,7 @@ def simulate(rng, args, passengers, drivers, start, ids):
         else:
             event("request_unavailable", clock, request_id=rid, pickup_h3=pickup_h3)
         rows["request"].append((rid, p.uid, t, round(plat, 6), round(plng, 6), round(dlat, 6), round(dlng, 6),
-                                fare, "matched" if trip_status == "completed" else status, cancelled_at, "cash"))
+                                fare, "matched" if trip_status == "completed" else status, cancelled_at))
     return rows, events
 
 
@@ -385,7 +385,7 @@ def main():
                  vehicles)
             copy(cur, "ride_request", ("request_id", "passenger_id", "request_time", "pickup_latitude",
                                        "pickup_longitude", "destination_latitude", "destination_longitude",
-                                       "estimated_fare", "status", "cancelled_at", "payment_type"), rows["request"])
+                                       "estimated_fare", "status", "cancelled_at"), rows["request"])
             copy(cur, "dispatch_notification", ("request_id", "driver_id", "notified_at", "responded_at",
                                                 "response_status"), rows["dispatch"])
             copy(cur, "trip", ("trip_id", "request_id", "driver_id", "license_plate", "arrived_at", "start_time",

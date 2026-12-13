@@ -53,18 +53,21 @@ def available_driver_cells(db, locations, notified=()):
 def set_driver_status(db, locations, driver_id, status):
     if status not in ("online", "offline"):
         raise ServiceError("無效狀態")
-    cur = db.execute("SELECT status FROM driver WHERE user_id=%s", (driver_id,)).fetchone()
-    if cur["status"] == "busy":
-        raise ServiceError("執行行程中,無法切換上下線")
     new = "available" if status == "online" else "offline"
-    if new == "available":
-        has_loc = locations.get(driver_id)
-        has_car = db.execute("SELECT 1 FROM vehicle WHERE driver_id=%s AND deleted_at IS NULL", (driver_id,)).fetchone()
-        if not has_loc:
-            raise ServiceError("請先更新目前位置")
-        if not has_car:
-            raise ServiceError("請先登記至少一輛車輛")
-    db.execute("UPDATE driver SET status=%s WHERE user_id=%s", (new, driver_id))
+    with db.transaction():
+        cur = db.execute("SELECT status FROM driver WHERE user_id=%s FOR UPDATE", (driver_id,)).fetchone()
+        if cur["status"] == "busy":
+            raise ServiceError("執行行程中,無法切換上下線")
+        if new == "available":
+            has_loc = locations.get(driver_id)
+            has_car = db.execute(
+                "SELECT 1 FROM vehicle WHERE driver_id=%s AND deleted_at IS NULL", (driver_id,)
+            ).fetchone()
+            if not has_loc:
+                raise ServiceError("請先更新目前位置")
+            if not has_car:
+                raise ServiceError("請先登記至少一輛車輛")
+        db.execute("UPDATE driver SET status=%s WHERE user_id=%s", (new, driver_id))
 
 
 def update_location(db, locations, driver_id, lat, lng):
@@ -127,17 +130,12 @@ def active_request(db, passenger_id):
     ).fetchone()
 
 
-PAYMENT_METHODS = ("card", "cash")
-
-
 def record_payment(db, trip_id, amount, status, ptype):
     db.execute("""INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
                   VALUES (%s, LOCALTIMESTAMP(0), %s, %s, %s)""", (trip_id, amount, status, ptype))
 
 
-def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, payment_type, search_id=None):
-    if payment_type not in PAYMENT_METHODS:
-        raise ServiceError("請選擇付款方式")
+def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_id=None):
     check_coord(plat, plng)
     check_coord(dlat, dlng)
     db.execute("BEGIN")
@@ -149,9 +147,9 @@ def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, payment_
         fare = estimate_fare(plat, plng, dlat, dlng)
         rid = db.execute(
             """INSERT INTO ride_request(passenger_id, pickup_latitude, pickup_longitude,
-               destination_latitude, destination_longitude, estimated_fare, payment_type)
-               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING request_id""",
-            (passenger_id, plat, plng, dlat, dlng, fare, payment_type),
+               destination_latitude, destination_longitude, estimated_fare)
+               VALUES (%s,%s,%s,%s,%s,%s) RETURNING request_id""",
+            (passenger_id, plat, plng, dlat, dlng, fare),
         ).fetchone()["request_id"]
         pickup_h3 = cell(plat, plng)
         analytics.record(
@@ -268,9 +266,6 @@ def respond(db, locations, driver_id, request_id, accept, license_plate=None):
             """INSERT INTO trip(request_id, driver_id, license_plate, fare)
                VALUES (%s,%s,%s,%s) RETURNING trip_id""",
             (request_id, driver_id, car["license_plate"], req["estimated_fare"])).fetchone()["trip_id"]
-        if req["payment_type"] != "cash":
-            # card: charge the confirmed fare as soon as a driver is matched
-            record_payment(db, tid, req["estimated_fare"], "succeeded", req["payment_type"])
         analytics.record(db, "matched", request_id=request_id, driver_id=driver_id, trip_id=tid,
                          pickup_h3=cell(req["pickup_latitude"], req["pickup_longitude"]))
         db.execute("COMMIT")
@@ -339,11 +334,9 @@ def advance_trip(db, driver_id, trip_id):
             db.execute("UPDATE trip SET status=%s, end_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
                        (new, trip_id))
             db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (driver_id,))
-            method = db.execute("SELECT payment_type FROM ride_request WHERE request_id=%s",
-                                (t["request_id"],)).fetchone()["payment_type"]
             paid = db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='succeeded'",
                               (trip_id,)).fetchone()
-            if method == "cash" and not paid:
+            if not paid:
                 # demo: cash is handed over before getting out, so the trip completes as paid
                 record_payment(db, trip_id, t["fare"], "succeeded", "cash")
         db.execute("COMMIT")

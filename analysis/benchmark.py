@@ -24,14 +24,14 @@ RUNS = 5
 # Driver history page (app/__init__.py driver_records) as the site runs it.
 DRIVER_LATERAL = """
 SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-       r.destination_longitude, r.estimated_fare, r.payment_type, r.passenger_id,
-       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time,
+       r.destination_longitude, r.estimated_fare, r.passenger_id,
+       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time, p.payment_type,
        given.score AS given_score, received.score AS received_score
 FROM trip t JOIN ride_request r USING(request_id)
 JOIN app_user u ON u.user_id=r.passenger_id
 LEFT JOIN vehicle v ON v.license_plate=t.license_plate
 LEFT JOIN LATERAL (
-    SELECT payment_status, payment_time FROM payment
+    SELECT payment_status, payment_time, payment_type FROM payment
     WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
 ) p ON TRUE
 LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
@@ -42,14 +42,14 @@ ORDER BY r.request_time DESC, t.trip_id DESC"""
 # Rewrite: pick each trip's latest payment once with DISTINCT ON, then hash-join it.
 DRIVER_DISTINCT_ON = """
 SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-       r.destination_longitude, r.estimated_fare, r.payment_type, r.passenger_id,
-       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time,
+       r.destination_longitude, r.estimated_fare, r.passenger_id,
+       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time, p.payment_type,
        given.score AS given_score, received.score AS received_score
 FROM trip t JOIN ride_request r USING(request_id)
 JOIN app_user u ON u.user_id=r.passenger_id
 LEFT JOIN vehicle v ON v.license_plate=t.license_plate
 LEFT JOIN (
-    SELECT DISTINCT ON (trip_id) trip_id, payment_status, payment_time
+    SELECT DISTINCT ON (trip_id) trip_id, payment_status, payment_time, payment_type
     FROM payment ORDER BY trip_id, payment_id DESC
 ) p ON p.trip_id=t.trip_id
 LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
@@ -61,12 +61,12 @@ ORDER BY r.request_time DESC, t.trip_id DESC"""
 PASSENGER_LATERAL = """
 SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
        t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
-       p.payment_status, p.payment_time, given.score AS given_score, received.score AS received_score
+       p.payment_status, p.payment_time, p.payment_type, given.score AS given_score, received.score AS received_score
 FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
 LEFT JOIN app_user u ON u.user_id=t.driver_id
 LEFT JOIN vehicle v ON v.license_plate=t.license_plate
 LEFT JOIN LATERAL (
-    SELECT payment_status, payment_time FROM payment
+    SELECT payment_status, payment_time, payment_type FROM payment
     WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
 ) p ON TRUE
 LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'

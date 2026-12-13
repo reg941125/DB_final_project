@@ -72,17 +72,16 @@ check("a deleted vehicle cannot be selected or edited",
       and "請選擇您自己的車輛" in post(d2, "/driver/vehicle/CAR-2002", brand="Toyota", model="Other", color="白色"))
 
 # request: d1,d2 near NTU; d3 near 101 (far)
-check("a request needs a payment method", "請選擇付款方式" in post(alice, "/passenger/request", pickup_place="台大正門", dest_place="台北 101"))
-page = post(alice, "/passenger/request", payment_type="cash", pickup_place="台大正門", dest_place="台北 101")
+page = post(alice, "/passenger/request", pickup_place="台大正門", dest_place="台北 101")
 rid = q("SELECT * FROM ride_request")[0]
-check("request pending with the chosen payment method", rid["status"] == "pending" and rid["payment_type"] == "cash")
+check("request pending without a payment method column", rid["status"] == "pending" and "payment_type" not in rid)
 notified = {r["driver_id"] for r in q("SELECT driver_id FROM dispatch_notification")}
 check("notified only nearby drivers (d1,d2), not far d3", len(notified) == 2)
 offer_page = d2.get("/driver").get_data(as_text=True)
 check("driver offer displays the correct vehicle, stops and response actions",
       all(label in offer_page for label in ("新叫車通知", "CAR-2000", "Corolla Cross", "台大正門",
                                              "台北 101", "拒絕訂單", "接受訂單")))
-check("duplicate active request blocked", "尚未完成" in post(alice, "/passenger/request", payment_type="card", pickup_place="台大正門", dest_place="台北 101"))
+check("duplicate active request blocked", "尚未完成" in post(alice, "/passenger/request", pickup_place="台大正門", dest_place="台北 101"))
 
 # d1 rejects, d2 accepts, then d1 cannot respond
 post(d1, f"/driver/respond/{rid['request_id']}", action="reject")
@@ -144,26 +143,36 @@ driver_home = d2.get("/driver").get_data(as_text=True)
 check("driver status card omits license and average rating", "駕照" not in driver_home and "平均評分" not in driver_home)
 
 # cancel while matched
-post(bob, "/passenger/request", payment_type="card", pickup_place="台大正門", dest_place="公館捷運站")
+post(bob, "/passenger/request", pickup_place="台大正門", dest_place="公館捷運站")
 r2 = q("SELECT * FROM ride_request ORDER BY request_id DESC")[0]
 post(d1, f"/driver/respond/{r2['request_id']}", action="accept", plate="ABC-1234") if q("SELECT 1 FROM dispatch_notification WHERE request_id=%s AND driver_id=(SELECT user_id FROM driver WHERE license_no='L-0001')", r2["request_id"]) else None
 post(d2, f"/driver/respond/{r2['request_id']}", action="accept", plate="DEF-5678") if q("SELECT 1 FROM ride_request WHERE request_id=%s AND status='pending'", r2["request_id"]) else None
 card_trip = q("SELECT trip_id, fare FROM trip WHERE request_id=%s", r2["request_id"])[0]
-check("a card trip is charged as soon as a driver is matched",
-      [(r["payment_status"], r["amount"]) for r in q("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id", card_trip["trip_id"])]
-      == [("succeeded", card_trip["fare"])])
+check("matching does not create a payment", not q("SELECT 1 FROM payment WHERE trip_id=%s", card_trip["trip_id"]))
+with dbm.connect(app.config["DATABASE_URL"]) as conn:
+    conn.execute("ALTER TABLE ride_request ADD COLUMN payment_type VARCHAR(20) DEFAULT 'card'")
+    conn.execute(
+        "INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type) "
+        "VALUES (%s, LOCALTIMESTAMP(0), %s, 'succeeded', 'card')",
+        (card_trip["trip_id"], card_trip["fare"]),
+    )
+dbm.remove_request_payment_type(app.config["DATABASE_URL"])
+dbm.remove_request_payment_type(app.config["DATABASE_URL"])
+check("migration removes the old column and preserves historical payments",
+      "payment_type" not in q("SELECT * FROM ride_request WHERE request_id=%s", r2["request_id"])[0]
+      and q("SELECT payment_type FROM payment WHERE trip_id=%s", card_trip["trip_id"])[0]["payment_type"] == "card")
 post(bob, f"/passenger/cancel/{r2['request_id']}")
 check("cancelling a charged card trip records a refund and keeps the charge",
       [r["payment_status"] for r in q("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id", card_trip["trip_id"])]
       == ["succeeded", "refunded"])
 check("refund appears in the payment history",
-      "已退款" in bob.get("/passenger/history?view=payments").get_data(as_text=True))
+      "信用卡 · 已退款" in bob.get("/passenger/history").get_data(as_text=True))
 check("matched cancel -> request+trip cancelled", q("SELECT status FROM ride_request ORDER BY request_id DESC")[0]["status"] == "cancelled"
       and q("SELECT status FROM trip ORDER BY trip_id DESC")[0]["status"] == "cancelled")
 check("drivers freed", {r["status"] for r in q("SELECT status FROM driver WHERE license_no IN ('L-0001','L-0002')")} == {"available"})
 
 # unavailable: pickup far from everyone (南港展覽館 is >3 rings from all drivers)
-no_drivers_page = post(bob, "/passenger/request", payment_type="card", pickup_place="南港展覽館", dest_place="台北車站")
+no_drivers_page = post(bob, "/passenger/request", pickup_place="南港展覽館", dest_place="台北車站")
 unavailable = q("SELECT request_id, status FROM ride_request ORDER BY request_id DESC")[0]
 check("far pickup -> unavailable", unavailable["status"] == "unavailable")
 check("unavailable request shows radar and an inline result",
@@ -176,7 +185,7 @@ check("another passenger cannot see the reminder",
       b'id="no-drivers"' not in alice.get(f"/passenger?ride={unavailable['request_id']}").data)
 
 # all-reject expands rings: pickup at 公館, d1+d2 in ring<=1; d3 (101) farther
-post(bob, "/passenger/request", payment_type="card", pickup_place="公館捷運站", dest_place="台北車站")
+post(bob, "/passenger/request", pickup_place="公館捷運站", dest_place="台北車站")
 r3 = q("SELECT request_id FROM ride_request ORDER BY request_id DESC")[0]["request_id"]
 pending_sig = bob.get("/api/passenger/state").json["sig"]
 first = q("SELECT driver_id FROM dispatch_notification WHERE request_id=%s", r3)

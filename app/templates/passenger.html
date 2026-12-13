@@ -131,10 +131,9 @@
       </div>
       </div>
       <div class="passenger-card-footer">
-        {% if r.payment_type == 'cash' %}{% set pay_note = '現金 · 請於下車前支付' %}
-        {% elif t %}{% set pay_note = '信用卡 · 已於媒合時扣款' %}
-        {% elif unavailable %}{% set pay_note = '信用卡 · 未扣款' %}
-        {% else %}{% set pay_note = '信用卡 · 媒合成功後扣款' %}{% endif %}
+        {% if t and t.paid_with %}{% set pay_note = (t.paid_with|zh) ~ ' · 已付款' %}
+        {% elif unavailable %}{% set pay_note = '未收費' %}
+        {% else %}{% set pay_note = '現金 · 請於下車前支付' %}{% endif %}
         {{ fare_summary(r.estimated_fare, pay_note, none if t else '預估車資') }}
         {% if can_cancel %}
           <button class="danger block" type="button" id="open-cancel-ride" aria-haspopup="dialog" aria-controls="cancel-ride">取消叫車</button>
@@ -147,7 +146,7 @@
     <dialog class="dialog dialog-alert" id="cancel-ride" aria-labelledby="cancel-ride-title" aria-describedby="cancel-ride-description">
       <h2 class="dialog-title" id="cancel-ride-title">取消這次叫車？</h2>
       <p class="dialog-message" id="cancel-ride-description">取消後將停止本次叫車服務。<br>您可以隨時重新叫車。
-        {%- if t and r.payment_type != 'cash' %}已扣款的 NT${{ '%.0f'|format(r.estimated_fare) }} 將全額退回信用卡。{% endif %}</p>
+        {%- if t and t.paid_with %}已付款的款項將登記退款。{% endif %}</p>
       <div class="dialog-actions">
         <form method="dialog"><button type="submit" autofocus>繼續叫車</button></form>
         <form method="post" action="{{ url_for('p_cancel', rid=r.request_id) }}">

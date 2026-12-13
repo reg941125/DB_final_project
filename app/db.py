@@ -49,11 +49,15 @@ def init_db(url):
         c.execute(SCHEMA.read_text(encoding="utf-8"))
 
 
-def ensure_payment_choice(url):
-    """Upgrade existing databases: requests remember the payment method chosen when booking."""
+def remove_request_payment_type(url):
+    """Upgrade cash-only bookings while retaining all existing payment records."""
     with connect(url) as db:
-        db.execute("""ALTER TABLE ride_request ADD COLUMN IF NOT EXISTS payment_type VARCHAR(20) NOT NULL
-                      DEFAULT 'card' CHECK (payment_type IN ('cash','card','mobile'))""")
+        if db.execute("""
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = 'ride_request'::regclass
+              AND attname = 'payment_type' AND NOT attisdropped
+        """).fetchone():
+            db.execute("ALTER TABLE ride_request DROP COLUMN IF EXISTS payment_type")
 
 
 def ensure_trip_timeline(url):
