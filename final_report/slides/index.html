@@ -19,8 +19,9 @@
   --tint-orange: rgb(255 149 0 / 15%); --orange-ink: #b25000;
   --tint-red: rgb(255 59 48 / 10%); --red-ink: #d70015;
   --bg: #f5f5f7; --surface: #fff; --separator: rgb(60 60 67 / 13%); --fill: rgb(120 120 128 / 12%); --fill-2: rgb(120 120 128 / 7%);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 10px rgb(0 0 0 / 4%);
-  --shadow: 0 2px 6px rgb(0 0 0 / 5%), 0 12px 32px rgb(0 0 0 / 8%);
+  /* 陰影不用模糊：Chrome 輸出 PDF 時，模糊陰影在 Preview 等閱讀器會變成灰色方框 */
+  --shadow-sm: 0 0 0 1px rgb(0 0 0 / 6%);
+  --shadow: 0 0 0 1px rgb(0 0 0 / 8%);
   --r-md: 12px; --r-lg: 18px; --r-xl: 22px;
 
   /* 版面：所有內容頁共用 */
