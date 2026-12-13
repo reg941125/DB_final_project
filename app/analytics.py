@@ -89,8 +89,11 @@ def regional_report(collection):
                     "pipeline": [{"$match": {"event_type": "request_created"}}, {"$project": {"request_id": 1}}],
                     "as": "bookings",
                 }},
+                # An empty array would match every event without request_id; use an id that matches nothing.
+                {"$set": {"booking_ids": {"$cond": [
+                    {"$gt": [{"$size": "$bookings"}, 0]}, "$bookings.request_id", [-1]]}}},
                 {"$lookup": {
-                    "from": collection.name, "localField": "bookings.request_id", "foreignField": "request_id",
+                    "from": collection.name, "localField": "booking_ids", "foreignField": "request_id",
                     "pipeline": [{"$match": {"event_type": "matched"}}, {"$limit": 1}],
                     "as": "matches",
                 }},

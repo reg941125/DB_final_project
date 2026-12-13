@@ -2,13 +2,14 @@
 
     python analysis/run_mongo.py
 
-N1  regional search funnel: explicit "nearby drivers" checks -> bookings -> matches per pickup cell
+N1  regional search funnel (last 30 days): explicit "nearby drivers" checks -> bookings -> matches per pickup cell
     (same pipeline as app.analytics.regional_report's availability facet).
 N2  supply / demand gap per H3 cell: booking demand, unavailable and ring-expanded requests vs.
     distinct drivers that reported a position in the cell.
 Cells are labelled with the nearest demo hotspot so the output is readable.
 """
 import math
+from datetime import datetime, timedelta, timezone
 import os
 import sys
 from pathlib import Path
@@ -23,11 +24,14 @@ from analysis.generate_activity import HOTSPOTS  # noqa: E402
 from analysis.run_sql import show  # noqa: E402
 
 N1 = [
-    {"$match": {"event_type": "availability_searched"}},
+    {"$match": {"event_type": "availability_searched",
+                "occurred_at": {"$gte": datetime.now(timezone.utc) - timedelta(days=30)}}},
     {"$lookup": {"from": "booking_events", "localField": "_id", "foreignField": "search_id",
                  "pipeline": [{"$match": {"event_type": "request_created"}}, {"$project": {"request_id": 1}}],
                  "as": "bookings"}},
-    {"$lookup": {"from": "booking_events", "localField": "bookings.request_id", "foreignField": "request_id",
+    # An empty array would match every event without request_id; use an id that matches nothing.
+    {"$set": {"booking_ids": {"$cond": [{"$gt": [{"$size": "$bookings"}, 0]}, "$bookings.request_id", [-1]]}}},
+    {"$lookup": {"from": "booking_events", "localField": "booking_ids", "foreignField": "request_id",
                  "pipeline": [{"$match": {"event_type": "matched"}}, {"$limit": 1}],
                  "as": "matches"}},
     {"$group": {"_id": "$pickup_h3", "searches": {"$sum": 1},
@@ -54,7 +58,7 @@ N2 = [
     }},
     {"$project": {"requests": 1, "unavailable": 1,
                   "expanded": {"$size": "$expanded"}, "drivers": {"$size": "$drivers"}}},
-    {"$match": {"requests": {"$gte": 3}}},
+    {"$match": {"requests": {"$gte": 30}}},
     {"$addFields": {"unavailable_pct": {"$round": [{"$multiply": [{"$divide": ["$unavailable", "$requests"]}, 100]}, 1]},
                     "expanded_pct": {"$round": [{"$multiply": [{"$divide": ["$expanded", "$requests"]}, 100]}, 1]}}},
     {"$sort": {"unavailable_pct": -1, "expanded_pct": -1, "requests": -1}},
@@ -73,7 +77,7 @@ def main():
     client = MongoClient(os.getenv("MONGODB_URI", "mongodb://127.0.0.1:27017"), serverSelectionTimeoutMS=3000)
     events = client[os.getenv("MONGODB_DATABASE", "ride_hailing_analytics")]["booking_events"]
     print("booking_events:", events.estimated_document_count())
-    for name, pipeline in (("N1 regional search funnel", N1), ("N2 supply/demand gap", N2)):
+    for name, pipeline in (("N1 regional search funnel, last 30 days", N1), ("N2 supply/demand gap", N2)):
         print(f"\n== {name} ==")
         rows = []
         for doc in events.aggregate(pipeline):

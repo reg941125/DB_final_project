@@ -22,7 +22,7 @@ SELECT CASE WHEN r_score >= 3 AND f_score + m_score >= 6 THEN '高價值常客'
        count(*)                             AS passengers,
        round(avg(rides), 1)                 AS avg_rides,
        round(avg(spent), 0)                 AS avg_spent,
-       max(last_ride)::date                 AS latest_ride
+       round(avg(EXTRACT(EPOCH FROM LOCALTIMESTAMP(0) - last_ride) / 86400), 0) AS days_since_last
 FROM scored
 GROUP BY 1
 ORDER BY avg_spent DESC;

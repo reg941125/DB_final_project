@@ -69,11 +69,17 @@ Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@exampl
 
 也可以直接在 pgAdmin 執行 `app/schema.sql` 建表。
 
-### 大量歷史行程展示
+### 大量歷史資料（一年模擬）
 
-在已建好資料表的本機 PostgreSQL 執行 `python seed_bulk.py`。腳本使用 `.env` 設定的資料庫，一次新增 100 位展示乘客、10 位展示司機及其車輛，以及 10,000 筆已完成的叫車紀錄。每筆都有對應的行程、現金付款和雙方評價。原有資料會保留，重跑遇到既有展示帳號會停止，避免重複匯入。
+在已建好資料表的本機 PostgreSQL 執行 `python seed_bulk.py`。腳本依時間順序模擬平台營運一年，使用 `.env` 設定的 PostgreSQL 與 MongoDB，新增：
 
-啟動網站請用 `python run.py`，以乘客身分登入 `bulk-passenger-001@example.com`（密碼 `bulk-demo-1234`），再開啟「歷史行程」。展示乘客帳號編號為 `001` 到 `100`，每人有 100 筆行程。要保留資料時，請避免使用會重建資料表的 `--reset`。
+- 2,000 位乘客、260 位司機（含車輛），約 20 萬筆叫車與對應的派單通知、行程、付款、評價
+- 台北 11 個熱點的需求與供給、平日尖峰／週末型態、雨天、乘客長尾與流失；媒合使用與網站相同的 H3 擴圈規則
+- 對應的 MongoDB 行為事件（約 160 萬筆，直接批次寫入，不經 outbox）
+
+約需數分鐘。常用參數：`--requests 200000 --passengers 2000 --drivers 260 --days 365 --seed 115`；`--no-mongo` 只寫 PostgreSQL。原有資料會保留，已有 `bulk-` 帳號時會停止，避免重複匯入。要重建請先執行 `python run.py --reset`（或 `python seed.py`）；MongoDB 的 `booking_events` 不會一起清除，請先手動刪除。
+
+以乘客身分登入 `bulk-passenger-0001@example.com`～`bulk-passenger-2000@example.com`，司機為 `bulk-driver-0001`～`bulk-driver-0260@example.com`，密碼都是 `bulk-demo-1234`。
 
 ### 模擬司機移動
 
@@ -137,17 +143,17 @@ Redis 提供派單和乘客地圖所需的最新座標。MongoDB 的 `booking_ev
 ```bash
 python analysis/generate_activity.py --sessions 600   # 經由實際派單邏輯產生叫車、派單、評價與行為事件
 python analytics_cli.py sync                          # 行為事件同步到 MongoDB
-python analysis/run_sql.py                            # 5 個 SQL 分析（analysis/sql/q1~q5）
+python analysis/run_sql.py                            # 5 個 SQL 分析（尖峰時段、司機績效、派單漏斗、RFM、取消）
 python analysis/run_mongo.py                          # 2 個 MongoDB 分析（區域查車漏斗、供需缺口）
-python analysis/benchmark.py                          # 行程紀錄查詢：加索引前後與改寫的執行時間
+python analysis/benchmark.py [--quick]               # 加索引前後與改寫的執行時間（--quick 略過要數分鐘的無索引案例）
 ```
 
 `benchmark.py` 在交易中建立或移除索引，量完即 `ROLLBACK`，不會改到資料表。
 
-備份檔在 `backup/`：`ride_hailing.sql`（純 SQL）與 `ride_hailing.dump`（`pg_restore` 用）是 PostgreSQL，`ride_hailing_analytics.archive.gz` 是 MongoDB。還原方式：
+備份檔在 `backup/`：`ride_hailing.dump`（PostgreSQL，`pg_dump -Fc`）與 `ride_hailing_analytics.archive.gz`（MongoDB，`mongodump`）。還原方式：
 
 ```bash
-createdb ride_hailing && psql -d ride_hailing -f backup/ride_hailing.sql
+createdb ride_hailing && pg_restore --no-owner -d ride_hailing backup/ride_hailing.dump
 mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
 ```
 
@@ -163,7 +169,7 @@ mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
 
 ### 必須補(規範明確要求)
 - [x] **NoSQL 資料庫**：MongoDB 保存乘客查車、派單搜尋結果及司機位置網格事件，提供區域分析。
-- [x] **大量資料**：`seed_bulk.py` 產生 1 萬筆完單，`analysis/generate_activity.py` 經由實際派單邏輯補上派單與行為事件。
+- [x] **大量資料**：`seed_bulk.py` 模擬一年約 20 萬筆叫車與 160 萬筆行為事件，`analysis/generate_activity.py` 經由實際派單邏輯驗證。
 - [x] **索引效能比較**：用大量資料比較加索引前後、不同 SQL 寫法的執行時間（報告要寫）。
 - [x] **資料庫備份檔**：匯出（`pg_dump`）並放上 GitHub。
 - [x] **分析查詢**：報告需列 10 個功能的 SQL / NoSQL 指令，其中至少 5 個是分析用（至少 1 個用到 NoSQL）。

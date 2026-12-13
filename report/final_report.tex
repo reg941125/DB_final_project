@@ -356,7 +356,7 @@ published\_at & 同步到 MongoDB 的時間 & timestamptz & & & 空值代表尚�
 % ------------------------------------------------------------
 \subsection{前端設計}
 
-前端是以 Flask 的 Jinja2 範本產生的網站，桌面版與手機版（寬度 767 像素以下）各自排版，手機版有底部分頁列與可上拉的底部面板。地圖使用 Leaflet 與 OpenStreetMap 圖磚，不需要 API key。登入頁先選擇身分，之後兩種身分看到的分頁不同：
+前端是以 Flask 的 Jinja2 範本產生的網站，桌面版與手機版（寬度 767 像素以下）各自排版，手機版有底部分頁列與可上拉的底部面板。地圖使用 Leaflet 與 OpenStreetMap 圖磚，不需要 API key。登入頁先選擇身分，之後兩種身分看到的分頁不同（圖 \ref{fig:screens}）：
 \begin{itemize}
 \item \textbf{乘客}：「叫車」頁的地圖顯示上車點、目的地、37 格搜尋範圍與附近司機，側邊（手機版為底部）卡片依序呈現「設定地點 $\rightarrow$ 媒合中 $\rightarrow$ 行程進行中」三種狀態；「行程紀錄」頁有行程與「收到的評價」兩個分頁，可點進單筆行程的詳情頁評價司機。
 \item \textbf{司機}：「接單」頁上方固定顯示接單狀態、目前用車與定位狀態，叫車通知以卡片顯示並附回應倒數，接單後卡片換成目前行程與下一步按鈕；另有「車輛管理」與「行程紀錄」頁。
@@ -365,10 +365,13 @@ published\_at & 同步到 MongoDB 的時間 & timestamptz & & & 空值代表尚�
 
 \begin{figure}[!htb]
 \centering
-\placeholder{0.30\textwidth}{0.22\textheight}{乘客叫車畫面（待補）}\hfill
-\placeholder{0.30\textwidth}{0.22\textheight}{司機接單畫面（待補）}\hfill
-\placeholder{0.30\textwidth}{0.22\textheight}{行程紀錄畫面（待補）}
-\caption{系統畫面}
+\newcommand{\shot}[2]{\begin{minipage}[t]{0.235\textwidth}\centering
+  \includegraphics[width=\linewidth]{figures/#1}\\[2pt]{\small #2}\end{minipage}}
+\shot{screen_passenger.png}{(a) 設定地點、查看附近司機}\hfill
+\shot{screen_passenger_matching.png}{(b) 乘客等待司機接單}\hfill
+\shot{screen_driver.png}{(c) 司機收到叫車通知}\hfill
+\shot{screen_history.png}{(d) 乘客行程紀錄}
+\caption{系統畫面（手機版，寬度 390 像素）}
 \label{fig:screens}
 \end{figure}
 
@@ -457,16 +460,16 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \end{table}
 
 \begin{lstlisting}[language={}, caption={booking\_events 中的文件（\_id 為事件 UUID，此處縮寫）}, label={lst:mongodoc}]
-{ _id: "a2136e4b-...", event_type: "availability_searched", passenger_id: 143,
-  pickup_h3: "884ba0a401fffff", search_radius: 3, candidate_count: 16,
-  occurred_at: ISODate("2026-12-12T19:18:46.958Z"), schema_version: 1 }
-{ _id: "98b7d9cb-...", event_type: "request_created", request_id: 10017,
-  pickup_h3: "884ba0a401fffff", search_id: "a2136e4b-...", ... }
-{ _id: "b4fdcfa5-...", event_type: "matched", request_id: 10017, driver_id: 217,
-  trip_id: 10015, pickup_h3: "884ba0a401fffff", ... }
+{ _id: "3829b68a-...", event_type: "availability_searched", passenger_id: 2314,
+  pickup_h3: "884ba0a46bfffff", search_radius: 3, candidate_count: 15,
+  occurred_at: ISODate("2026-12-13T03:34:47.102Z"), schema_version: 1 }
+{ _id: "1387baab-...", event_type: "request_created", request_id: 195909,
+  pickup_h3: "884ba0a46bfffff", search_id: "3829b68a-...", ... }
+{ _id: "375c2c44-...", event_type: "matched", request_id: 195909, driver_id: 2355,
+  trip_id: 171860, pickup_h3: "884ba0a46bfffff", ... }
 \end{lstlisting}
 
-\textbf{如何保證事件與交易一致：transactional outbox。}如果後端在 PostgreSQL 交易提交後才寫 MongoDB，兩者之間一旦當機，就會出現「有請求卻沒有事件」；反過來先寫 MongoDB，交易若 \code{ROLLBACK}，又會留下根本沒發生的事件。因此後端不直接寫 MongoDB，而是把事件 \code{INSERT} 到 PostgreSQL 的 \code{analytics_outbox}，和叫車、接單等業務寫入放在同一筆交易中，一起提交或一起撤回。之後由 \code{analytics_cli.py sync} 批次讀出尚未同步的事件、以事件 UUID 為 \code{_id} 在 MongoDB 做 upsert，再把 outbox 標記為已同步（第 \ref{subsection:transaction} 節）。同步可以排程執行，MongoDB 暫時無法連線也不影響叫車，之後重跑即可，而 upsert 讓重複同步也不會產生重複文件。我們在 \code{search_id}、\code{request_id} 與 \code{(event_type, pickup_h3)} 上建立索引，加速分析中的 \texttt{\$lookup} 與篩選。
+\textbf{如何保證事件與交易一致：transactional outbox。}如果後端在 PostgreSQL 交易提交後才寫 MongoDB，兩者之間一旦當機，就會出現「有請求卻沒有事件」；反過來先寫 MongoDB，交易若 \code{ROLLBACK}，又會留下根本沒發生的事件。因此後端不直接寫 MongoDB，而是把事件 \code{INSERT} 到 PostgreSQL 的 \code{analytics_outbox}，和叫車、接單等業務寫入放在同一筆交易中，一起提交或一起撤回。之後由 \code{analytics_cli.py sync} 批次讀出尚未同步的事件、以事件 UUID 為 \code{_id} 在 MongoDB 做 upsert，再把 outbox 標記為已同步（第 \ref{subsection:transaction} 節）。同步可以排程執行，MongoDB 暫時無法連線也不影響叫車，之後重跑即可，而 upsert 讓重複同步也不會產生重複文件。（只有一次性匯入的模擬歷史資料由 \code{seed_bulk.py} 直接批次寫入 MongoDB。）我們在 \code{search_id}、\code{request_id} 與 \code{(event_type, pickup_h3)} 上建立索引，加速分析中的 \texttt{\$lookup} 與篩選。
 
 % ============================================================
 \section{系統實作}
@@ -474,11 +477,11 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \subsection{資料庫建置方式及資料來源說明}
 \label{subsection:data}
 
-表 \ref{tab:data} 是資料庫目前的資料量，備份檔放在 GitHub 的 \code{backup/} 資料夾。資料由以下三個腳本產生：
+表 \ref{tab:data} 是資料庫目前的資料量，備份檔（\code{pg_dump} 與 \code{mongodump}）放在 GitHub 的 \code{backup/} 資料夾。資料由以下三個腳本產生：
 \begin{itemize}
 \item \code{seed.py}：展示用的 7 個帳號（乘客、司機與雙重身分），座標為台北的真實地點。
-\item \code{seed_bulk.py}：100 位乘客、10 位司機，以及 10,000 筆已完成的歷史行程。每筆行程都有對應的叫車請求、現金付款與雙方評價，上下車點取自台大正門、台北 101、台北車站等 6 個真實地點，叫車時間從約 104 天前開始每 15 分鐘一筆，車資依實際距離以公式計算。
-\item \code{analysis/generate_activity.py}：直接呼叫網站使用的 \code{services} 模組，模擬 60 位乘客與 40 位司機的 600 次互動。我們在台北設定 11 個熱點，各自有不同的叫車需求與司機供給權重（例如台北車站供需都高，北投、木柵需求中等但司機很少），司機與上車點在熱點周圍隨機分布。乘客有 80\% 會先查看附近司機，其中部分只看不叫；司機以 45\% 的機率接單、否則拒絕，因此會自然產生擴大搜尋、媒合失敗、取消與評價。所有派單通知、付款、評價與行為事件都由實際的系統邏輯產生，而非直接寫入資料表。
+\item \code{seed_bulk.py}：依時間順序模擬平台營運一整年，產生 2,000 位乘客、260 位司機與約 20 萬筆叫車。\textbf{需求}來自台北 11 個熱點，各有住宅、商辦、夜生活權重；平日有早晚尖峰、週末集中在午後，週五晚上與雨天需求增加，平台一年內由 0.7 倍成長到 1.3 倍。乘客有住家與工作地點，活躍度呈對數常態分布（少數常客上百趟、多數人十幾趟），並有 25\% 中途流失。\textbf{供給}方面，司機分早、晚、夜班與週末兼職，各有基地與接單率，載客後停在下車點附近，閒置太久才回基地。每筆叫車都以與網站相同的 H3 擴圈規則找候選司機，逐一產生接受、拒絕或逾時的派單通知；等車與行車時間依距離與尖峰而定，評分與司機品質及等車時間相關，並同時產生對應的 MongoDB 事件。最終 84.3\% 的請求媒合成功、9.5\% 附近無司機、6.2\% 被取消，全部以 \code{COPY} 寫入，數分鐘即可完成。
+\item \code{analysis/generate_activity.py}：直接呼叫網站使用的 \code{services} 模組，模擬 60 位乘客與 40 位司機的 600 次互動，驗證派單通知、付款、評價與經由 outbox 同步的事件都由實際的系統邏輯產生。
 \end{itemize}
 此外，\code{simulate_drivers.py} 可在展示時讓數十位司機沿固定路線移動並持續回報位置，只寫入 Redis 與行為事件。
 
@@ -487,12 +490,12 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \toprule
 資料表 & 筆數 & 資料表 & 筆數 \\
 \midrule
-\code{app_user} & 217 & \code{dispatch_notification} & 1,618 \\
-\code{passenger} & 164 & \code{trip} & 10,370 \\
-\code{driver} & 55 & \code{payment} & 10,336 \\
-\code{vehicle} & 55 & \code{rating} & 20,469 \\
+\code{app_user} & 2,367 & \code{dispatch_notification} & 738,474 \\
+\code{passenger} & 2,064 & \code{trip} & 172,218 \\
+\code{driver} & 305 & \code{payment} & 165,512 \\
+\code{vehicle} & 348 & \code{rating} & 264,897 \\
 \code{driver_location} & 0 & \code{analytics_outbox} & 4,015 \\
-\code{ride_request} & 10,460 & MongoDB \code{booking_events} & 4,015 \\
+\code{ride_request} & 196,355 & MongoDB \code{booking_events} & 1,612,332 \\
 \bottomrule
 \end{tabular}}
 \caption{各資料表的資料量}
@@ -508,42 +511,42 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \begin{enumerate}
 \item \textbf{查看附近司機}：取出所有可接單、且有未刪除車輛的司機，再到 Redis 以 \code{MGET} 取得他們的位置，後端計算位置所在的網格，數出落在上車點 3 圈內的人數，最後記錄一筆查車事件，並把事件代號回傳給前端，乘客叫車時會一起送回。
 
-\item \textbf{建立叫車請求與第一輪派單}：乘客 143 從台北車站附近叫車到西門町。先鎖住乘客這一列，確認他沒有進行中的請求，再新增請求並記錄事件，接著從第 1 圈開始找尚未被通知的司機，找到就新增派單通知；三圈都沒有人就把請求標為 \code{unavailable}。整段在同一筆交易中。
+\item \textbf{建立叫車請求與第一輪派單}：乘客 2314 從西門町附近叫車到龍山寺一帶。先鎖住乘客這一列，確認他沒有進行中的請求，再新增請求並記錄事件，接著從第 1 圈開始找尚未被通知的司機，找到就新增派單通知；三圈都沒有人就把請求標為 \code{unavailable}。整段在同一筆交易中。
 \begin{lstlisting}[caption={建立叫車請求與第一輪派單}, label={lst:create}]
 BEGIN;
-SELECT 1 FROM passenger WHERE user_id = 143 FOR UPDATE;
+SELECT 1 FROM passenger WHERE user_id = 2314 FOR UPDATE;
 SELECT r.* FROM ride_request r LEFT JOIN trip t ON t.request_id = r.request_id
-WHERE r.passenger_id = 143
+WHERE r.passenger_id = 2314
   AND (r.status = 'pending' OR t.status IN ('assigned','arrived','ongoing'))
 LIMIT 1;                                    -- 有結果就拒絕並 ROLLBACK
 INSERT INTO ride_request(passenger_id, pickup_latitude, pickup_longitude,
        destination_latitude, destination_longitude, estimated_fare, payment_type)
-VALUES (143, 25.039918, 121.520237, 25.038863, 121.506281, 91.16, 'cash')
-RETURNING request_id;                       -- 10017
+VALUES (2314, 25.045750, 121.501020, 25.034219, 121.505835, 90.56, 'cash')
+RETURNING request_id;                       -- 195909
 INSERT INTO analytics_outbox ...;           -- request_created
-SELECT driver_id FROM dispatch_notification WHERE request_id = 10017;
+SELECT driver_id FROM dispatch_notification WHERE request_id = 195909;
 -- 依序以第 1、2、3 圈比對司機網格，每一圈記錄一筆 search_checked 事件
 INSERT INTO dispatch_notification(request_id, driver_id)
-VALUES (10017, 178), (10017, 181), (10017, 195), (10017, 202), (10017, 205), (10017, 217);
+VALUES (195909, 2331), (195909, 2332), (195909, 2340), (195909, 2355), (195909, 2363);
 COMMIT;
 \end{lstlisting}
 
-\item \textbf{司機接單}：司機 217 接受請求 10017。先鎖住請求，確認通知仍有效、請求仍在媒合中，再鎖住司機確認他可接單、取得他的使用中車輛，然後一次完成：接受這筆通知、讓其他通知逾時、請求改為已媒合、司機改為任務中、建立行程並記錄事件。若有兩位司機同時接單，第二位會停在 \code{FOR UPDATE} 等待，取得鎖後看到請求已是 \code{matched} 而被拒絕（第 \ref{subsection:concurrency} 節）。司機拒絕時則只更新自己的通知，若這一輪已經沒有人尚未回應，就在同一筆交易中擴大一圈派單。
+\item \textbf{司機接單}：司機 2355 接受請求 195909。先鎖住請求，確認通知仍有效、請求仍在媒合中，再鎖住司機確認他可接單、取得他的使用中車輛，然後一次完成：接受這筆通知、讓其他通知逾時、請求改為已媒合、司機改為任務中、建立行程並記錄事件。若有兩位司機同時接單，第二位會停在 \code{FOR UPDATE} 等待，取得鎖後看到請求已是 \code{matched} 而被拒絕（第 \ref{subsection:concurrency} 節）。司機拒絕時則只更新自己的通知，若這一輪已經沒有人尚未回應，就在同一筆交易中擴大一圈派單。
 \begin{lstlisting}[caption={司機接單}, label={lst:accept}]
 BEGIN;
-SELECT * FROM ride_request WHERE request_id = 10017 FOR UPDATE;
-SELECT * FROM dispatch_notification WHERE request_id = 10017 AND driver_id = 217;
-SELECT status FROM driver WHERE user_id = 217 FOR UPDATE;      -- 須為 available
+SELECT * FROM ride_request WHERE request_id = 195909 FOR UPDATE;
+SELECT * FROM dispatch_notification WHERE request_id = 195909 AND driver_id = 2355;
+SELECT status FROM driver WHERE user_id = 2355 FOR UPDATE;      -- 須為 available
 SELECT license_plate FROM vehicle
-WHERE driver_id = 217 AND is_in_use AND deleted_at IS NULL;    -- ACT-0040
+WHERE driver_id = 2355 AND is_in_use AND deleted_at IS NULL;    -- ACT-0028
 UPDATE dispatch_notification SET response_status = 'accepted', responded_at = LOCALTIMESTAMP(0)
-WHERE request_id = 10017 AND driver_id = 217;
+WHERE request_id = 195909 AND driver_id = 2355;
 UPDATE dispatch_notification SET response_status = 'expired', responded_at = LOCALTIMESTAMP(0)
-WHERE request_id = 10017 AND response_status = 'pending';
-UPDATE ride_request SET status = 'matched' WHERE request_id = 10017;
-UPDATE driver SET status = 'busy' WHERE user_id = 217;
+WHERE request_id = 195909 AND response_status = 'pending';
+UPDATE ride_request SET status = 'matched' WHERE request_id = 195909;
+UPDATE driver SET status = 'busy' WHERE user_id = 2355;
 INSERT INTO trip(request_id, driver_id, license_plate, fare)
-VALUES (10017, 217, 'ACT-0040', 91.16) RETURNING trip_id;      -- 10015
+VALUES (195909, 2355, 'ACT-0028', 90.56) RETURNING trip_id;      -- 171860
 INSERT INTO analytics_outbox ...;                              -- matched
 COMMIT;
 \end{lstlisting}
@@ -553,25 +556,25 @@ COMMIT;
 \item \textbf{更新行程狀態與完成收款}：司機每按一次按鈕，行程前進一個狀態並記錄時間。完成時司機恢復可接單，若是現金行程且尚未付款，就新增一筆已付款的紀錄。
 \begin{lstlisting}[caption={完成行程}]
 BEGIN;
-SELECT * FROM trip WHERE trip_id = 10015 AND driver_id = 217 FOR UPDATE;  -- 須為 ongoing
-UPDATE trip SET status = 'completed', end_time = LOCALTIMESTAMP(0) WHERE trip_id = 10015;
-UPDATE driver SET status = 'available' WHERE user_id = 217;
-SELECT payment_type FROM ride_request WHERE request_id = 10017;            -- cash
-SELECT 1 FROM payment WHERE trip_id = 10015 AND payment_status = 'succeeded';
+SELECT * FROM trip WHERE trip_id = 171860 AND driver_id = 2355 FOR UPDATE;  -- 須為 ongoing
+UPDATE trip SET status = 'completed', end_time = LOCALTIMESTAMP(0) WHERE trip_id = 171860;
+UPDATE driver SET status = 'available' WHERE user_id = 2355;
+SELECT payment_type FROM ride_request WHERE request_id = 195909;            -- cash
+SELECT 1 FROM payment WHERE trip_id = 171860 AND payment_status = 'succeeded';
 INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
-VALUES (10015, LOCALTIMESTAMP(0), 91.16, 'succeeded', 'cash');
+VALUES (171860, LOCALTIMESTAMP(0), 90.56, 'succeeded', 'cash');
 COMMIT;
 \end{lstlisting}
 
 \item \textbf{取消已媒合的叫車}：乘客在司機抵達前後、行程開始前取消。同時鎖住請求與行程，避免取消和司機更新行程狀態交錯；行程與請求都改為已取消，司機恢復可接單。若曾經收款（舊的信用卡資料），另外新增一筆退款紀錄。
 \begin{lstlisting}[caption={取消已媒合的叫車}]
 BEGIN;
-SELECT * FROM ride_request WHERE request_id = 10017 AND passenger_id = 143 FOR UPDATE;
-SELECT * FROM trip WHERE request_id = 10017 FOR UPDATE;   -- 須為 assigned 或 arrived
-UPDATE trip SET status = 'cancelled' WHERE trip_id = 10015;
-UPDATE driver SET status = 'available' WHERE user_id = 217;
+SELECT * FROM ride_request WHERE request_id = 195909 AND passenger_id = 2314 FOR UPDATE;
+SELECT * FROM trip WHERE request_id = 195909 FOR UPDATE;   -- 須為 assigned 或 arrived
+UPDATE trip SET status = 'cancelled' WHERE trip_id = 171860;
+UPDATE driver SET status = 'available' WHERE user_id = 2355;
 UPDATE ride_request SET status = 'cancelled', cancelled_at = LOCALTIMESTAMP(0)
-WHERE request_id = 10017;
+WHERE request_id = 195909;
 INSERT INTO analytics_outbox ...;                         -- request_cancelled
 COMMIT;
 \end{lstlisting}
@@ -598,25 +601,32 @@ COMMIT;
 \subsection{資料分析功能}
 \label{subsection:analysis}
 
-以下是資料分析師直接對資料庫執行的分析，前五個使用 PostgreSQL，後兩個使用 MongoDB，完整指令在 GitHub 的 \code{analysis/sql/} 與 \code{analysis/run_mongo.py}。結果是在 2026 年 12 月 13 日以第 \ref{subsection:data} 節的資料執行所得。需要說明的是，\code{seed_bulk.py} 的歷史行程分布相當規律（固定 6 個地點、固定間隔），因此 Q1 與 Q4 的差異主要反映生成方式；派單相關的 Q2、Q3、Q5 與兩個 MongoDB 分析則來自經由實際派單邏輯產生的資料。
+以下是資料分析師直接對資料庫執行的分析，前五個使用 PostgreSQL，後兩個使用 MongoDB，完整指令在 GitHub 的 \code{analysis/sql/} 與 \code{analysis/run_mongo.py}。結果是在 2026 年 12 月 13 日以第 \ref{subsection:data} 節的資料執行所得：Q1、Q2、Q4、Q5 涵蓋一整年的模擬資料，Q3 與 N1 只看最近 30 天。
 
 \begin{enumerate}
-\item \textbf{熱門路線與營收貢獻}：把上下車點依經緯度四捨五入到小數第 2 位（約 1 公里），彙總每條路線的完成趟數、平均車資、平均行車時間，並用視窗函數算出各路線佔總營收的比例。營運上可據此在熱門路線的起點加強司機調度。
-\begin{lstlisting}[caption={Q1 熱門路線與營收貢獻}]
-WITH done AS (
-    SELECT round(r.pickup_latitude, 2) AS p_lat, round(r.pickup_longitude, 2) AS p_lng,
-           round(r.destination_latitude, 2) AS d_lat,
-           round(r.destination_longitude, 2) AS d_lng,
-           t.fare, EXTRACT(EPOCH FROM t.end_time - t.start_time) / 60 AS ride_min
-    FROM trip t JOIN ride_request r USING (request_id)
-    WHERE t.status = 'completed')
-SELECT p_lat, p_lng, d_lat, d_lng, count(*) AS trips,
-       round(avg(fare), 1) AS avg_fare, round(avg(ride_min), 1) AS avg_ride_min,
-       round(100.0 * sum(fare) / sum(sum(fare)) OVER (), 2) AS revenue_pct
-FROM done GROUP BY p_lat, p_lng, d_lat, d_lng
-ORDER BY trips DESC, sum(fare) DESC LIMIT 10;
+\item \textbf{尖峰時段供需分析}：把一天分成六個時段，比較平日與週末各時段的叫車量、平均每日叫車數、媒合失敗（附近無司機）比例、乘客等車時間（叫車到司機抵達）與平均車資，找出需要加派司機的時段。
+\begin{lstlisting}[caption={Q1 尖峰時段供需分析}]
+WITH r AS (
+    SELECT r.request_time, r.status, r.estimated_fare, t.arrived_at, t.status AS trip_status,
+           CASE WHEN extract(isodow FROM r.request_time) IN (6, 7)
+                THEN '週末' ELSE '平日' END AS day_type,
+           CASE WHEN extract(hour FROM r.request_time) BETWEEN 7 AND 9   THEN '2 早尖峰 07-10'
+                WHEN extract(hour FROM r.request_time) BETWEEN 10 AND 16 THEN '3 日間 10-17'
+                WHEN extract(hour FROM r.request_time) BETWEEN 17 AND 19 THEN '4 晚尖峰 17-20'
+                WHEN extract(hour FROM r.request_time) BETWEEN 20 AND 23 THEN '5 夜間 20-24'
+                WHEN extract(hour FROM r.request_time) BETWEEN 0 AND 4   THEN '6 深夜 00-05'
+                ELSE '1 清晨 05-07' END AS slot
+    FROM ride_request r LEFT JOIN trip t USING (request_id))
+SELECT day_type, slot, count(*) AS requests,
+       round(count(*)::numeric / count(DISTINCT request_time::date), 1) AS per_day,
+       round(100.0 * count(*) FILTER (WHERE status = 'unavailable') / count(*), 1)
+           AS unavailable_pct,
+       round(avg(EXTRACT(EPOCH FROM arrived_at - request_time) / 60)
+             FILTER (WHERE trip_status = 'completed'), 1) AS avg_wait_min,
+       round(avg(estimated_fare), 0) AS avg_fare
+FROM r GROUP BY day_type, slot ORDER BY day_type, slot;
 \end{lstlisting}
-趟數最多的是台北車站往公館一帶（379 趟）；趟數相近的路線中，南港展覽館與台北車站之間的平均車資 222.5 元最高，單一路線就貢獻約 5\% 的營收。
+平日早尖峰平均每天 130 筆叫車，媒合失敗率高達 18.3\%，晚尖峰也有 14.5\%；同樣的叫車量出現在平日日間（每天 149 筆）時，失敗率只有 5.2\%。差別在於尖峰時大量需求同時湧向商辦區，可接單的司機卻還沒上線或正在載客。週末的需求集中在日間（每天 183 筆），失敗率維持在 5\% 左右。等車時間在各時段都約 6 分鐘，表示問題不在司機開得慢，而在根本找不到司機，因此尖峰時段的接單獎勵比縮短派單逾時更有效。
 
 \item \textbf{司機績效排行}：合併派單通知、行程與評價三張表，計算每位司機收到的派單數、接受率、完成與取消趟數、營收及乘客給的平均分數，並以 \code{RANK()} 依營收排名。可用來發掘績優司機，或找出接受率低、評分低的司機加以輔導。
 \begin{lstlisting}[caption={Q2 司機績效排行}]
@@ -641,9 +651,9 @@ JOIN notif n ON n.driver_id = tr.driver_id
 LEFT JOIN score s ON s.driver_id = tr.driver_id
 ORDER BY revenue_rank LIMIT 10;
 \end{lstlisting}
-營收第一的司機完成 16 趟、營收 2,188 元，接受率 36.2\%；第二名營收幾乎相同但接受率只有 25.9\%、平均評分 4.42 較高。前十名的平均評分從 3.56 到 4.78 不等，評分最低者可列為輔導對象。
+營收第一的司機一年完成 1,520 趟、營收約 25.5 萬元，但接受率只有 40.6\%；第二名接受率 53.1\%，靠較高的接受率追上營收。前十名的平均評分從 3.92 到 4.73 不等，營收第六名的司機評分只有 3.92，是值得輔導的對象。
 
-\item \textbf{派單漏斗}：以最近 30 天的即時派單請求為對象，依「總共通知過幾位司機」分組，看各組最後媒合成功、附近無司機與取消的比例。匯入的歷史完單沒有派單紀錄，以 \code{HAVING} 排除。
+\item \textbf{派單漏斗}：以最近 30 天的請求為對象，依「總共通知過幾位司機」分組，看各組最後媒合成功、附近無司機與取消的比例。少數由 \code{seed.py} 直接建立、沒有派單紀錄的已媒合請求以 \code{HAVING} 排除。
 \begin{lstlisting}[caption={Q3 派單漏斗}]
 WITH per_request AS (
     SELECT r.request_id, r.status, count(n.driver_id) AS notified,
@@ -663,7 +673,7 @@ SELECT CASE WHEN notified = 0 THEN '0' WHEN notified <= 2 THEN '1-2'
        round(avg(rejected), 2) AS avg_rejections
 FROM per_request GROUP BY 1 ORDER BY min(notified);
 \end{lstlisting}
-只通知到 1--2 位司機的請求，媒合成功率只有 68.1\%，有 15.7\% 最後無人承接；通知到 3--5 位時成功率升到 84.8\%，6 位以上達 88.3\%。另有 35 筆請求三圈內完全沒有司機。這表示「至少讓 3 位司機收到通知」是穩定媒合的門檻，未來可以把擴圈條件從「這一輪全部拒絕」改為「候選人數少於 3 位就直接再擴一圈」。
+最近 30 天共 20,615 筆請求。只通知到 1--2 位司機的請求，媒合成功率 84.0\%、有 8.9\% 最後無人承接；通知到 3--5 位時成功率升到 92.0\%、失敗只剩 1.2\%，6 位以上達 94.0\%。另有 1,410 筆請求三圈內完全沒有司機。這表示「至少讓 3 位司機收到通知」是穩定媒合的門檻，未來可以把擴圈條件從「這一輪全部拒絕」改為「候選人數少於 3 位就直接再擴一圈」。
 
 \item \textbf{乘客 RFM 分群}：以最近一次搭乘（Recency）、搭乘次數（Frequency）與消費金額（Monetary）各自用 \code{NTILE(4)} 分成四級，再組合成「高價值常客」「近期活躍」「流失風險」「低活躍」四群，作為發送優惠或喚回通知的依據。
 \begin{lstlisting}[caption={Q4 乘客 RFM 分群}]
@@ -680,10 +690,12 @@ SELECT CASE WHEN r_score >= 3 AND f_score + m_score >= 6 THEN '高價值常客'
             WHEN f_score + m_score >= 6 THEN '流失風險（高價值）'
             ELSE '低活躍' END AS segment,
        count(*) AS passengers, round(avg(rides), 1) AS avg_rides,
-       round(avg(spent), 0) AS avg_spent, max(last_ride)::date AS latest_ride
+       round(avg(spent), 0) AS avg_spent,
+       round(avg(EXTRACT(EPOCH FROM LOCALTIMESTAMP(0) - last_ride) / 86400), 0)
+           AS days_since_last
 FROM scored GROUP BY 1 ORDER BY avg_spent DESC;
 \end{lstlisting}
-160 位有完單的乘客中，高價值常客 17 位，平均消費約 15,400 元；另有 63 位「流失風險（高價值）」乘客過去消費同樣高，但最近一次搭乘較早，是最值得發送喚回優惠的族群。由於歷史資料中每位展示乘客都剛好有 100 趟，這三群的消費差異不大；在真實資料中，分群間的差距會明顯得多。
+2,042 位有完單的乘客中，高價值常客 643 位，一年平均搭乘約 170 趟、消費約 27,700 元，最近一次搭乘平均在 2 天前。最值得注意的是 342 位「流失風險（高價值）」乘客：過去平均搭乘 115 趟、消費約 18,700 元，但平均已經 63 天沒有叫車，是最值得發送喚回優惠的族群。其餘 1,057 位乘客一年只搭 15 到 18 趟，屬於偶爾使用的長尾。
 
 \item \textbf{取消行為分析}：依取消發生的階段（媒合前、司機前往中、司機已抵達）統計筆數、佔所有請求的比例、受影響的司機數，以及因取消而損失的車資。
 \begin{lstlisting}[caption={Q5 取消行為分析}]
@@ -700,16 +712,18 @@ SELECT stage, count(*) AS cancellations,
        count(DISTINCT driver_id) AS drivers_affected, coalesce(sum(fare), 0) AS lost_fare
 FROM cancelled GROUP BY stage ORDER BY stage;
 \end{lstlisting}
-媒合前取消 21 筆；媒合後取消共 34 筆，其中 25 筆發生在司機前往途中、9 筆發生在司機已經抵達上車點之後，分別影響 17 與 9 位司機，共損失約 5,070 元車資。若在真實營運中這個比例偏高，可以考慮對「司機已抵達後取消」收取取消費。
+媒合前取消 5,476 筆（佔所有請求 2.79\%）；媒合後取消共 6,706 筆，其中 4,430 筆發生在司機前往途中、2,276 筆發生在司機已經抵達上車點之後，幾乎每位司機都遇過，合計損失約 110 萬元車資。司機已抵達後才取消，等於白跑一趟，可以考慮對這類取消收取取消費。
 
-\item \textbf{區域查車漏斗（MongoDB）}：以乘客「查看附近司機」的事件為起點，用 \texttt{\$lookup} 串到之後由這次查車而來的叫車事件，再串到媒合成功事件，依上車網格統計查車次數、候選人數為 0 的次數、平均候選人數、後來有叫車與後來媒合成功的次數。這個管線與網站的 \code{analytics_cli.py report} 相同。
+\item \textbf{區域查車漏斗（MongoDB）}：以乘客「查看附近司機」的事件為起點，用 \texttt{\$lookup} 串到之後由這次查車而來的叫車事件，再串到媒合成功事件，依上車網格統計查車次數、候選人數為 0 的次數、平均候選人數、後來有叫車與後來媒合成功的次數。這個管線與網站的 \code{analytics_cli.py report} 相同；其中 \texttt{\$set} 一步的原因見第 \ref{subsection:performance} 節。
 \begin{lstlisting}[language={}, caption={N1 區域查車漏斗}]
 db.booking_events.aggregate([
-  { $match: { event_type: "availability_searched" } },
+  { $match: { event_type: "availability_searched",
+              occurred_at: { $gte: ISODate("2026-11-13") } } },      // 最近 30 天
   { $lookup: { from: "booking_events", localField: "_id", foreignField: "search_id",
                pipeline: [{ $match: { event_type: "request_created" } }], as: "bookings" } },
-  { $lookup: { from: "booking_events", localField: "bookings.request_id",
-               foreignField: "request_id",
+  { $set: { booking_ids: { $cond: [{ $gt: [{ $size: "$bookings" }, 0] },
+                                   "$bookings.request_id", [-1]] } } },
+  { $lookup: { from: "booking_events", localField: "booking_ids", foreignField: "request_id",
                pipeline: [{ $match: { event_type: "matched" } }, { $limit: 1 }],
                as: "matches" } },
   { $group: { _id: "$pickup_h3", searches: { $sum: 1 },
@@ -719,7 +733,7 @@ db.booking_events.aggregate([
       matched: { $sum: { $cond: [{ $gt: [{ $size: "$matches" }, 0] }, 1, 0] } } } },
   { $sort: { searches: -1 } }, { $limit: 10 } ])
 \end{lstlisting}
-查車最多的網格集中在中山與台北車站一帶，平均可看到 17 到 18 位司機，查車後有叫車的幾乎都媒合成功。相對地，南港展覽館附近的一個網格 8 次查車中有 4 次看不到任何司機，叫車 6 次只成功 3 次。
+最近 30 天共 19,763 次查車。查車最多的網格集中在台北車站、中山與西門町，平均可看到約 40 位司機，從未出現零候選，叫車後也有 96\% 以上媒合成功。內湖科技園區的熱門網格則完全不同：297 次查車中有 20 次看不到任何司機，平均只有 7.2 位候選，叫車 190 次成功 167 次（88\%）；公館也只有平均 7.9 位候選。
 
 \item \textbf{區域供需缺口（MongoDB）}：把同一網格的需求事件（叫車、擴圈搜尋、媒合失敗）與供給事件（回報過位置的不同司機數）放在一起彙總，找出媒合失敗率與擴圈率最高的網格。
 \begin{lstlisting}[language={}, caption={N2 區域供需缺口}]
@@ -736,12 +750,12 @@ db.booking_events.aggregate([
                   "$driver_id", "$$REMOVE"] } } } },
   { $project: { requests: 1, unavailable: 1,
                 expanded: { $size: "$expanded" }, drivers: { $size: "$drivers" } } },
-  { $match: { requests: { $gte: 3 } } },
+  { $match: { requests: { $gte: 30 } } },
   { $addFields: { unavailable_pct:
       { $multiply: [{ $divide: ["$unavailable", "$requests"] }, 100] } } },
   { $sort: { unavailable_pct: -1 } }, { $limit: 10 } ])
 \end{lstlisting}
-失敗率最高的前十個網格全部位於南港展覽館、北投、木柵、內湖與士林，其中三個網格的叫車 100\% 媒合失敗，回報過位置的司機只有 0 到 2 位。這些區域的需求並不低，但司機很少，業務經營者可以在這些區域提供接單獎勵，引導司機前往。
+在叫車至少 30 筆的網格中，失敗率最高的前十名全部位於南港展覽館、木柵與北投，媒合失敗率 46\% 到 69\%，而且 85\% 以上的請求都需要擴到第 2、3 圈。例如南港展覽館的一個網格有 108 筆叫車、50 筆失敗。這些區域並非沒有司機經過（曾回報位置的司機有 16 到 44 位），而是司機只是路過、很少停留；業務經營者可以在這些區域提供接單獎勵，或在尖峰前引導司機前往。
 \end{enumerate}
 
 % ------------------------------------------------------------
@@ -769,7 +783,7 @@ db.booking_events.aggregate([
 
 \subsubsection{行程紀錄查詢：補上 payment 的索引}
 
-行程紀錄頁是乘客與司機最常開啟、也是讀取資料最多的頁面。以司機為例（程式碼 \ref{lst:history}），它要取出該司機的所有行程，並為每一筆行程找出請求、乘客、車輛、雙方評價，以及「最新一筆付款」。我們以一位有 1,000 趟行程的司機做測試。
+行程紀錄頁是乘客與司機最常開啟、也是讀取資料最多的頁面。以司機為例（程式碼 \ref{lst:history}），它要取出該司機的所有行程，並為每一筆行程找出請求、乘客、車輛、雙方評價，以及「最新一筆付款」。我們以行程最多的司機（1,577 趟）與請求最多的乘客（2,644 筆）測試，全平台共有 172,218 趟行程與 165,512 筆付款。
 
 \begin{lstlisting}[caption={司機行程紀錄查詢（節錄）}, label={lst:history}]
 SELECT t.*, r.request_time, ..., p.payment_status, p.payment_time,
@@ -781,16 +795,14 @@ LEFT JOIN LATERAL (SELECT payment_status, payment_time FROM payment
                    WHERE trip_id = t.trip_id ORDER BY payment_id DESC LIMIT 1) p ON TRUE
 LEFT JOIN rating given    ON given.trip_id = t.trip_id    AND given.type = 'driver'
 LEFT JOIN rating received ON received.trip_id = t.trip_id AND received.type = 'passenger'
-WHERE t.driver_id = 108
+WHERE t.driver_id = 2046
 ORDER BY r.request_time DESC, t.trip_id DESC;
 \end{lstlisting}
 
-原本的寫法 A 平均需要 925.6 毫秒。從執行計畫可以看到，\code{trip}、\code{ride_request}、\code{rating} 都透過索引查找，每次只需要約 0.01 毫秒；問題出在 \code{LATERAL} 子查詢：\code{payment} 表上沒有 \code{trip_id} 的索引，因此對 1,000 趟行程，資料庫各要循序掃描一次整張 10,336 筆的 \code{payment}（計畫中顯示 \code{loops=1000}、每次 \code{Rows Removed by Filter: 10335}），總共讀了約一千萬筆資料，只為了找到 1,000 筆付款。
-
-我們比較了兩種改善方式：
+原本的寫法 A 平均需要 \textbf{20.9 秒}，乘客的行程紀錄更要 35.4 秒，網頁實際上已經打不開。從執行計畫可以看到，\code{trip}、\code{ride_request}、\code{rating} 都透過索引查找；問題出在 \code{LATERAL} 子查詢：\code{payment} 上沒有 \code{trip_id} 的索引，因此每一趟行程都要循序掃描一次整張 16.5 萬筆的 \code{payment}（計畫中顯示 \code{loops=1577}），總共讀了約 2.6 億筆資料，只為了找到 1,577 筆付款。我們比較了兩種改善方式：
 \begin{itemize}
-\item \textbf{寫法 B：改寫 SQL}。把 \code{LATERAL} 換成先用 \code{SELECT DISTINCT ON (trip_id) ... ORDER BY trip_id, payment_id DESC} 一次取出每筆行程的最新付款，再以 hash join 合併。不需要索引，整張 \code{payment} 只讀一次，平均降到 26.0 毫秒。
-\item \textbf{寫法 C：建立索引}。保留原本的寫法，新增 \code{CREATE INDEX idx_payment_trip ON payment(trip_id, payment_id)}。因為索引已經依 \code{trip_id} 再依 \code{payment_id} 排序，\code{LATERAL} 子查詢可以直接從索引倒著讀出最新一筆，不需要排序，平均降到 20.2 毫秒，比原本快約 46 倍。
+\item \textbf{寫法 B：改寫 SQL}。把 \code{LATERAL} 換成先用 \code{SELECT DISTINCT ON (trip_id) ... ORDER BY trip_id, payment_id DESC} 一次取出每筆行程的最新付款，再以 hash join 合併。不需要索引，整張 \code{payment} 只讀一次，平均降到 319 毫秒，但這個成本仍會隨全平台的付款數成長。
+\item \textbf{寫法 C：建立索引}。保留原本的寫法，新增 \code{CREATE INDEX idx_payment_trip ON payment(trip_id, payment_id)}。索引已經依 \code{trip_id} 再依 \code{payment_id} 排序，\code{LATERAL} 子查詢可以直接從索引倒著讀出最新一筆，不需要排序，平均降到 147 毫秒，比原本快約 140 倍；乘客行程紀錄則快約 280 倍。
 \end{itemize}
 
 \begin{table}[!htb]\centering\small
@@ -798,27 +810,32 @@ ORDER BY r.request_time DESC, t.trip_id DESC;
 \toprule
 查詢 & 寫法 & 第 1 次 & 第 2 次 & 第 3 次 & 第 4 次 & 第 5 次 & 平均 \\
 \midrule
-\multirow{4}{*}{司機行程紀錄} & A：原本（\code{LATERAL}，無索引） & 917.0 & 945.6 & 944.6 & 902.6 & 918.1 & 925.6 \\
- & B：改寫為 \code{DISTINCT ON} & 26.7 & 25.6 & 26.0 & 25.2 & 26.2 & 26.0 \\
- & C：A ＋ \code{idx_payment_trip} & 20.2 & 20.7 & 20.7 & 19.3 & 20.2 & 20.2 \\
- & D：C 再移除 \code{idx_trip_driver} & 21.3 & 21.4 & 22.5 & 20.1 & 21.1 & 21.3 \\
+\multirow{4}{*}{司機行程紀錄} & A：原本（\code{LATERAL}，無索引） & 25,779.9 & 17,937.8 & 19,778.5 & 20,751.3 & 20,267.7 & 20,903.0 \\
+ & B：改寫為 \code{DISTINCT ON} & 263.7 & 350.0 & 247.0 & 477.8 & 258.4 & 319.4 \\
+ & C：A ＋ \code{idx_payment_trip} & 139.1 & 146.2 & 149.3 & 148.0 & 152.2 & 147.0 \\
+ & D：C 再移除 \code{idx_trip_driver} & 155.1 & 246.2 & 148.8 & 149.2 & 159.0 & 171.7 \\
 \midrule
-\multirow{3}{*}{乘客行程紀錄} & A：原本 & 96.3 & 92.5 & 98.0 & 98.7 & 89.6 & 95.0 \\
- & C：A ＋ \code{idx_payment_trip} & 3.4 & 4.7 & 4.7 & 4.2 & 4.6 & 4.3 \\
- & D：C 再移除 \code{idx_request_passenger} & 4.9 & 4.9 & 5.1 & 4.8 & 4.9 & 4.9 \\
+\multirow{3}{*}{乘客行程紀錄} & A：原本 & 33,175.0 & 40,767.4 & 34,371.0 & 33,790.0 & 34,741.7 & 35,369.0 \\
+ & C：A ＋ \code{idx_payment_trip} & 109.0 & 102.9 & 102.0 & 106.4 & 213.0 & 126.6 \\
+ & D：C 再移除 \code{idx_request_passenger} & 95.2 & 98.1 & 98.9 & 95.1 & 100.8 & 97.6 \\
+\midrule
+\multirow{2}{*}{司機輪詢目前行程} & 有 \code{idx_trip_driver} & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 & 0.03 \\
+ & 移除 \code{idx_trip_driver} & 98.0 & 94.1 & 101.7 & 96.6 & 100.4 & 98.2 \\
 \bottomrule
 \end{tabular}}
-\caption{行程紀錄查詢的執行時間（毫秒）}
+\caption{各查詢的執行時間（毫秒）}
 \label{tab:perf}
 \end{table}
 
-我們最後採用寫法 C，把索引加入 \code{schema.sql}，並在後端啟動時對既有資料庫執行 \code{CREATE INDEX IF NOT EXISTS}。原因是「依行程找付款」不只出現在行程紀錄，行程詳情、完成行程與取消時的退款檢查也都會用到，建一個索引就能讓所有這類查詢受益，而 \code{payment} 只會新增、不會修改，維護索引的成本很低。乘客行程紀錄（每位乘客 100 筆請求）也從 95.0 毫秒降到 4.3 毫秒。
+我們最後採用寫法 C，把索引加入 \code{schema.sql}，並在後端啟動時對既有資料庫執行 \code{CREATE INDEX IF NOT EXISTS}。原因是「依行程找付款」不只出現在行程紀錄，行程詳情、完成行程與取消時的退款檢查也都會用到，建一個索引就能讓所有這類查詢受益；而 \code{payment} 只會新增、不會修改，維護索引的成本很低。
 
-\subsubsection{既有索引的效果與限制}
+\subsubsection{既有索引的效果：選擇性決定一切}
 
-表 \ref{tab:perf} 的寫法 D 顯示，在目前的資料量下，移除 \code{idx_trip_driver} 或 \code{idx_request_passenger} 只讓查詢慢了約 1 毫秒。我們另外量了「司機收到的評價」列表，移除 \code{idx_trip_driver} 後也只從 8.5 毫秒變成 9.2 毫秒。原因是 \code{trip} 只有約一萬筆，而每位展示司機就佔 1,000 筆，循序掃描的成本本來就不高。這兩個索引的價值在資料量成長後才明顯：它們讓查詢成本只和該使用者自己的紀錄數有關，而不隨全平台的行程總數成長。相較之下，\code{idx_payment_trip} 解決的是「每一筆行程都掃一次整張表」的問題，資料量越大，差距就越大。
+寫法 D 顯示，對行程紀錄來說，移除 \code{idx_trip_driver} 或 \code{idx_request_passenger} 幾乎沒有影響：這位司機的 1,577 趟行程分散在整張表上，用索引一筆一筆取，和直接循序掃描 17 萬筆差不多快，規劃器也會在兩者之間選擇。但司機頁面每 3 秒輪詢一次的「目前進行中的行程」（\code{WHERE driver_id = ? AND status IN ('assigned','arrived','ongoing')}）只會有 0 或 1 筆結果，複合索引 \code{(driver_id, status)} 可以直接定位，只要 0.03 毫秒；移除後每次都要掃描整張 \code{trip}，變成 98 毫秒，慢了約 3,000 倍。以 260 位上線司機每 3 秒輪詢一次計算，等於每秒多出約 8.5 秒的資料庫 CPU 時間，伺服器會直接被輪詢壓垮。換言之，索引的價值取決於查詢的選擇性：結果只有少數幾筆、又被頻繁執行的查詢最需要索引。
 
-另外，原本的查詢以 \texttt{t.trip\_id = COALESCE(\%s, t.trip\_id)} 讓列表與詳情頁共用同一段 SQL，使規劃器把 1,000 筆行程估成 5 筆；資料量更大時，把兩者分成兩段 SQL 能讓估計更準確。
+\subsubsection{MongoDB 查詢的優化}
+
+第 \ref{subsection:analysis} 節 N1 的第二個 \texttt{\$lookup} 以 \code{bookings.request_id} 為 \code{localField}。乘客只查車沒叫車時 \code{bookings} 是空陣列，而 MongoDB 會把空陣列當成 \code{null} 去比對，結果比對到所有沒有 \code{request_id} 的事件（約 92 萬筆查車與定位事件），每一次查車都要掃過它們。161 萬筆事件下，N1 執行超過 10 分鐘仍未完成。我們加入一步 \texttt{\$set}，在沒有叫車時改用不可能存在的 \code{[-1]}，讓 \texttt{\$lookup} 能直接走 \code{request_id} 索引，30 天、19,763 次查車的 N1 降到約 3 秒。網站的 \code{analytics_cli.py report} 使用同一條管線，也一併修正。
 
 % ------------------------------------------------------------
 \subsection{交易管理}

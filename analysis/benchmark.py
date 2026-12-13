@@ -5,7 +5,8 @@ transaction is rolled back afterwards, so the schema is left unchanged (PostgreS
 transactional). Every query runs once to warm the cache, then RUNS times with
 EXPLAIN (ANALYZE) and the reported "Execution Time" is collected.
 
-    python analysis/benchmark.py
+    python analysis/benchmark.py            # all cases (the no-index cases take minutes)
+    python analysis/benchmark.py --quick    # skip the slow "A" cases
 """
 import statistics
 import sys
@@ -79,6 +80,13 @@ SELECT g.*, u.name AS reviewer_name FROM rating g JOIN trip t USING(trip_id)
 JOIN ride_request r USING(request_id) JOIN app_user u ON u.user_id=r.passenger_id
 WHERE t.driver_id=%(driver)s AND g.type='passenger' ORDER BY g.created_at DESC"""
 
+# Driver page polls this every 3 s (app/__init__.py driver_state): the driver's current trip.
+DRIVER_ACTIVE_TRIP = """
+SELECT t.trip_id, t.status, t.fare, r.passenger_id, u.name AS passenger_name
+FROM trip t JOIN ride_request r USING(request_id)
+JOIN app_user u ON u.user_id = r.passenger_id
+WHERE t.driver_id=%(driver)s AND t.status IN ('assigned','arrived','ongoing')"""
+
 NO_PAYMENT_IDX = ["DROP INDEX IF EXISTS idx_payment_trip"]
 WITH_PAYMENT_IDX = ["CREATE INDEX IF NOT EXISTS idx_payment_trip ON payment(trip_id, payment_id)"]
 
@@ -92,6 +100,8 @@ CASES = [
     ("乘客行程紀錄", "C  LATERAL ＋ idx_payment_trip", PASSENGER_LATERAL, WITH_PAYMENT_IDX),
     ("乘客行程紀錄", "D  C 再移除 idx_request_passenger", PASSENGER_LATERAL,
      WITH_PAYMENT_IDX + ["DROP INDEX idx_request_passenger"]),
+    ("司機輪詢目前行程", "有 idx_trip_driver", DRIVER_ACTIVE_TRIP, []),
+    ("司機輪詢目前行程", "移除 idx_trip_driver", DRIVER_ACTIVE_TRIP, ["DROP INDEX idx_trip_driver"]),
     ("司機收到的評價", "有 idx_trip_driver", DRIVER_REVIEWS, []),
     ("司機收到的評價", "移除 idx_trip_driver", DRIVER_REVIEWS, ["DROP INDEX idx_trip_driver"]),
 ]
@@ -105,9 +115,11 @@ def execution_ms(conn, sql, params):
 def main():
     load_dotenv(ROOT / ".env")
     with psycopg.connect(default_url()) as conn:
+        # worst case: the driver and the passenger with the most records
         params = {
-            "driver": conn.execute("SELECT user_id FROM app_user WHERE email='bulk-driver-001@example.com'").fetchone()[0],
-            "passenger": conn.execute("SELECT user_id FROM app_user WHERE email='bulk-passenger-001@example.com'").fetchone()[0],
+            "driver": conn.execute("SELECT driver_id FROM trip GROUP BY 1 ORDER BY count(*) DESC LIMIT 1").fetchone()[0],
+            "passenger": conn.execute(
+                "SELECT passenger_id FROM ride_request GROUP BY 1 ORDER BY count(*) DESC LIMIT 1").fetchone()[0],
         }
         counts = conn.execute("""SELECT (SELECT count(*) FROM trip WHERE driver_id=%(driver)s) AS driver_trips,
                                         (SELECT count(*) FROM ride_request WHERE passenger_id=%(passenger)s) AS passenger_requests,
@@ -116,7 +128,10 @@ def main():
         conn.rollback()
         print("資料量：司機 %s 趟、乘客 %s 筆請求、payment %s 筆、trip %s 筆" % counts)
         print(f"{'查詢':<10} {'寫法':<36} " + " ".join(f"#{i + 1:>7}" for i in range(RUNS)) + "      平均")
+        quick = "--quick" in sys.argv
         for page, label, sql, ddl in CASES:
+            if quick and label.startswith("A "):
+                continue
             try:
                 for statement in ddl:
                     conn.execute(statement)
