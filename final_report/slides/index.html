@@ -637,12 +637,12 @@ pre.code .s { color: var(--orange-ink); }
         <div class="with-tile" style="gap:16px"><div class="tile sm"><svg class="icon"><use href="#i-chart"/></svg></div><div><h3 style="font-size:24px">依網格彙總</h3><p class="caption">以 pickup_h3 分組，aggregation pipeline</p></div></div>
       </div>
       <div class="card" style="padding:20px 28px">
-        <p class="card-label">一份查車事件（_id 縮寫）</p>
-<pre class="code" style="font-size:19px">{ _id: <span class="s">"3829b68a-..."</span>,
+        <p class="card-label">本批模擬的查車事件（_id 縮寫）</p>
+<pre class="code" style="font-size:19px">{ _id: <span class="s">"00083492-..."</span>,
   event_type: <span class="s">"availability_searched"</span>,
-  passenger_id: 2314, pickup_h3: <span class="s">"884ba0a46bfffff"</span>,
-  search_radius: 3, candidate_count: 15,
-  occurred_at: ISODate(<span class="s">"2026-12-13T03:34:47.102Z"</span>),
+  passenger_id: 2581, pickup_h3: <span class="s">"884ba56965fffff"</span>,
+  search_radius: 3, candidate_count: 4,
+  occurred_at: ISODate(<span class="s">"2026-12-03T22:09:16.669Z"</span>),
   schema_version: 1 }</pre>
       </div>
     </div>
@@ -684,30 +684,30 @@ pre.code .s { color: var(--orange-ink); }
   <h2 class="title">大量資料建置：模擬一年營運</h2>
   <div class="body" style="display:grid;grid-template-columns:1fr 480px;gap:var(--gap)">
     <div class="card">
-      <p class="card-label">主要資料表筆數</p>
+      <p class="card-label">主要資料表與事件筆數</p>
       <div id="data-bars" class="col hbar" style="gap:18px"></div>
-      <p class="caption" style="margin-top:14px">payment 筆數待後端完成資料轉換後確認</p>
+      <p class="caption" style="margin-top:14px">雙北模擬，期間為 2025/12/13 至 2026/12/12。</p>
     </div>
     <div class="col">
       <div class="card">
         <p class="card-label">模擬因素</p>
         <div class="cols-2" style="gap:16px">
-          <div class="with-tile" style="gap:12px"><div class="tile sm"><svg class="icon"><use href="#i-map"/></svg></div><span class="note" style="color:var(--text)">11 個熱點</span></div>
+          <div class="with-tile" style="gap:12px"><div class="tile sm"><svg class="icon"><use href="#i-map"/></svg></div><span class="note" style="color:var(--text)">24 個熱點</span></div>
           <div class="with-tile" style="gap:12px"><div class="tile sm"><svg class="icon"><use href="#i-clock"/></svg></div><span class="note" style="color:var(--text)">尖峰時段</span></div>
           <div class="with-tile" style="gap:12px"><div class="tile sm"><svg class="icon"><use href="#i-rain"/></svg></div><span class="note" style="color:var(--text)">雨天需求</span></div>
           <div class="with-tile" style="gap:12px"><div class="tile sm"><svg class="icon"><use href="#i-user"/></svg></div><span class="note" style="color:var(--text)">活躍度不均</span></div>
         </div>
-        <p class="caption" style="margin-top:16px">生成設定：2,000 位乘客、260 位司機</p>
+        <p class="caption" style="margin-top:16px">本批包含 3,000 位乘客與 340 位司機。</p>
       </div>
       <div class="card grow center">
         <p class="card-label">生成資料的請求最終狀態</p>
-        <div style="display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px">
-          <div style="width:84.3%;background:var(--blue)"></div><div style="width:9.5%;background:var(--blue-2)"></div><div style="width:6.2%;background:var(--blue-3)"></div>
+        <div aria-hidden="true" style="display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px">
+          <div style="flex:220619;background:var(--blue)"></div><div style="flex:20738;background:var(--blue-2)"></div><div style="flex:15946;background:var(--blue-3)"></div>
         </div>
         <div class="col" style="gap:12px;margin-top:18px">
-          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue)"></i>媒合</span></span><b style="font:700 22px/1 var(--font-display)">84.3%</b></div>
-          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue-2)"></i>附近無司機</span></span><b style="font:700 22px/1 var(--font-display)">9.5%</b></div>
-          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue-3)"></i>取消</span></span><b style="font:700 22px/1 var(--font-display)">6.2%</b></div>
+          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue)"></i>媒合</span></span><span class="caption" style="margin-left:auto;margin-right:12px">220,619 筆</span><b style="font:700 22px/1 var(--font-display)">85.7%</b></div>
+          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue-2)"></i>附近無司機</span></span><span class="caption" style="margin-left:auto;margin-right:12px">20,738 筆</span><b style="font:700 22px/1 var(--font-display)">8.1%</b></div>
+          <div class="flow" style="justify-content:space-between"><span class="legend"><span><i style="background:var(--blue-3)"></i>取消</span></span><span class="caption" style="margin-left:auto;margin-right:12px">15,946 筆</span><b style="font:700 22px/1 var(--font-display)">6.2%</b></div>
         </div>
       </div>
     </div>
@@ -757,32 +757,32 @@ pre.code .s { color: var(--orange-ink); }
       <div>
         <div class="flow" style="justify-content:space-between"><p class="card-label" style="margin:0">主案例：司機輪詢目前行程</p><span class="tag">PostgreSQL</span></div>
         <div class="flow" style="align-items:baseline;gap:20px;margin-top:16px">
-          <div style="font:700 72px/1 var(--font-display);letter-spacing:-.035em;white-space:nowrap">98.2 ms <span class="accent">→ 0.03 ms</span></div>
+          <div style="font:700 72px/1 var(--font-display);letter-spacing:-.035em;white-space:nowrap">70.5 ms <span class="accent">→ 0.03 ms</span></div>
         </div>
         <p class="caption" style="margin-top:12px">複合索引 <span class="mono">idx_trip_driver ON trip(driver_id, status)</span></p>
       </div>
       <div class="col" style="gap:8px">
-        <div class="vrow"><i>A</i><span>無索引</span><b>98.2<small>ms</small></b></div>
+        <div class="vrow"><i>A</i><span>無索引</span><b>70.5<small>ms</small></b></div>
         <div class="vrow hi"><i>B</i><span>有 <span class="mono">trip(driver_id, status)</span></span><b class="accent">0.03<small>ms</small></b></div>
       </div>
       <div class="flow" style="gap:16px;align-items:stretch">
         <div class="col" style="flex:1;gap:6px;padding:14px 20px;border-radius:14px;background:var(--fill-2)"><div class="stat" style="font-size:36px">每 3 秒</div><span class="caption">每位司機輪詢一次目前行程</span></div>
-        <div class="col" style="flex:1;gap:6px;padding:14px 20px;border-radius:14px;background:var(--fill-2)"><div class="stat" style="font-size:36px">約 87 次/秒</div><span class="caption">260 位司機同時上線的輪詢量</span></div>
+        <div class="col" style="flex:1;gap:6px;padding:14px 20px;border-radius:14px;background:var(--fill-2)"><div class="stat" style="font-size:36px">約 113 次/秒</div><span class="caption">340 位司機都上線時的估算</span></div>
       </div>
-      <p class="caption">EXPLAIN ANALYZE 五次平均</p>
+      <p class="caption">本機以 EXPLAIN ANALYZE 測試，各取五次平均。</p>
     </div>
     <div class="col" style="gap:16px">
       <div class="card grow col" style="gap:30px;padding:26px 30px;justify-content:flex-start">
         <div>
           <div class="flow" style="justify-content:space-between"><p class="card-label" style="margin:0">N1 區域查車漏斗</p><span class="tag">MongoDB</span></div>
-          <div class="stat" style="font-size:52px;line-height:72px;height:72px;white-space:nowrap;margin-top:16px">&gt;10 分 → <span class="accent">約 3 s</span></div>
+          <div class="stat" style="font-size:52px;line-height:72px;height:72px;white-space:nowrap;margin-top:16px">&gt;60 s → <span class="accent">14.4 s</span></div>
           <p class="caption" style="margin-top:12px">空結果填為 [-1]，避免無效的缺值比對</p>
         </div>
         <div class="col" style="gap:8px">
-          <div class="vrow"><i>A</i><span>原查詢</span><b>&gt;10<small>分</small></b></div>
-          <div class="vrow hi"><i>B</i><span>填 [-1]</span><b class="accent">約 3<small>s</small></b></div>
+          <div class="vrow"><i>A</i><span>原查詢（60 秒逾時）</span><b>&gt;60<small>s</small></b></div>
+          <div class="vrow hi"><i>B</i><span>填 [-1]（三次平均）</span><b class="accent">14.4<small>s</small></b></div>
         </div>
-        <div class="col" style="gap:6px;padding:14px 20px;border-radius:14px;background:var(--fill-2)"><div class="stat" style="font-size:36px">161 萬筆</div><span class="caption">事件；30 天 19,763 次查車</span></div>
+        <div class="col" style="gap:6px;padding:14px 20px;border-radius:14px;background:var(--fill-2)"><div class="stat" style="font-size:36px">2,007,698 筆事件</div><span class="caption">11/13 至 12/12 共 25,167 次查車</span></div>
       </div>
     </div>
   </div>
@@ -979,15 +979,18 @@ document.querySelectorAll('svg[data-hex]').forEach(svg => {
   }
 });
 
-// P.15 水平長條（資料量）
+// P.14 水平長條（本批模擬資料量）
 (() => {
-  const rows = [['booking_events（MongoDB）', 1612332, '161 萬', 1], ['dispatch_notification', 738474, '73.8 萬', 1], ['rating', 264897, '26.5 萬', 0],
-                ['ride_request', 196355, '19.6 萬', 1], ['trip', 172218, '17.2 萬', 0], ['payment', 165512, '16.6 萬', 0]];
+  const rows = [['booking_events（MongoDB）', 2007698, true], ['dispatch_notification', 873309, true],
+                ['rating', 353404, false], ['ride_request', 257303, true],
+                ['trip', 229302, false], ['payment', 220619, false]];
+  const maxCount = Math.max(...rows.map(([, count]) => count));
+  const formatCount = new Intl.NumberFormat('en-US');
   const box = document.getElementById('data-bars');
-  for (const [label, v, text, hi] of rows) {
+  for (const [label, count, hi] of rows) {
     box.insertAdjacentHTML('beforeend', `<div><div class="row-label"><span class="mono" style="font-size:20px">${label}</span>
-      <span style="font:700 ${hi ? 30 : 23}px/1 var(--font-display);color:${hi ? 'var(--text)' : 'var(--text-2)'}">${text}</span></div>
-      <div class="track"><div style="width:${v / 1612332 * 100}%;background:${hi ? '#0071e3' : '#5aa9f5'}"></div></div></div>`);
+      <span style="font:700 ${hi ? 30 : 23}px/1 var(--font-display);color:${hi ? 'var(--text)' : 'var(--text-2)'}">${formatCount.format(count)}</span></div>
+      <div class="track"><div style="width:${count / maxCount * 100}%;background:${hi ? '#0071e3' : '#5aa9f5'}"></div></div></div>`);
   }
 })();
 
