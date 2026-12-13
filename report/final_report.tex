@@ -146,35 +146,32 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 
 \subsection{ER Diagram}
 
-圖 \ref{fig:erDiagram} 是本系統的 ER Diagram。% TODO: 依正式的 ER 圖核對以下文字
-系統的核心實體包括 \code{USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{DRIVER_LOCATION}、\code{RIDE_REQUEST}、\code{TRIP}、\code{PAYMENT}、\code{RATING}，以及 \code{RIDE_REQUEST} 與 \code{DRIVER} 之間的派單關係 \code{DISPATCH_NOTIFICATION}；另有一個與其他實體沒有外部鍵關聯的 \code{ANALYTICS_OUTBOX}，用來暫存待同步到 MongoDB 的行為事件。
+圖 \ref{fig:erDiagram} 是本系統的 ER Diagram，共有 \code{USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{RIDE_REQUEST}、\code{TRIP}、\code{PAYMENT}、\code{RATING} 八個實體，以及 \code{DISPATCH_NOTIFICATION}、\code{DRIVER_LOCATION} 兩個弱實體。虛線橢圓為衍生屬性：上車點與司機位置所在的 H3 網格編號由經緯度計算，乘客與司機的 \code{Score} 則是他們收到評價的平均，三者都不存入資料庫。
 
 \begin{figure}[htb]
 \centering
-\placeholder{0.80\textwidth}{0.60\textheight}{ER Diagram（待補）}
-% \includegraphics[width=0.8\textwidth]{figures/er_diagram.png}
+\includegraphics[width=0.86\textwidth]{ERdiagram.png}
 \caption{本系統的 ER Diagram}
 \label{fig:erDiagram}
 \end{figure}
 
-\code{USER} 記錄所有使用者共同的帳號資料。\code{PASSENGER} 與 \code{DRIVER} 是它的兩個子類別，且可以重疊（overlapping），也就是同一位使用者可以同時是乘客與司機。\code{DRIVER} 另外記錄駕照號碼與接單狀態（離線、可接單、任務中）。
+\code{USER} 記錄所有使用者共同的帳號資料。\code{PASSENGER} 與 \code{DRIVER} 透過兩個一對一的 \code{IS} 關係連到 \code{USER}，兩者可以重疊，也就是同一位使用者可以同時是乘客與司機。\code{DRIVER} 另外記錄駕照號碼與接單狀態（離線、可接單、任務中）。
 
-一位司機可以擁有多輛車（\code{VEHICLE}），但同一時間只有一輛是「使用中」，以 \code{Is_in_use} 表示；刪除車輛只會記錄刪除時間 \code{Deleted_at}，讓過去的行程仍能找到當時使用的車。\code{DRIVER_LOCATION} 是司機與目前位置的一對一關係；目前司機即時位置已改存 Redis（第 \ref{subsection:nosql} 節），這張表保留作為相容舊資料之用。
+一位司機可以擁有（\code{OWNS}）多輛車（\code{VEHICLE}），但同一時間只有一輛是「使用中」；轉成關聯時以 \code{is_in_use} 表示，刪除車輛也只記錄刪除時間 \code{deleted_at}，讓過去的行程仍能找到當時使用的車。\code{DRIVER_LOCATION} 是依附於司機的弱實體，以 \code{AT} 關係一對一識別；目前司機即時位置已改存 Redis（第 \ref{subsection:nosql} 節），這張表保留作為相容舊資料之用。
 
-一位乘客可以提出多筆叫車請求（\code{RIDE_REQUEST}）。一筆請求可以通知多位司機，一位司機也會收到多筆請求的通知，因此 \code{DISPATCH_NOTIFICATION} 是 \code{RIDE_REQUEST} 與 \code{DRIVER} 之間的多對多關係，帶有通知時間、回應時間與回應狀態等屬性。
+一位乘客可以提出（\code{CREATED_BY}）多筆叫車請求（\code{RIDE_REQUEST}）。一筆請求可以通知多位司機，一位司機也會收到多筆請求的通知；我們把每一次通知建模為弱實體 \code{DISPATCH_NOTIFICATION}，同時由 \code{RIDE_REQUEST}（\code{HAS}）與 \code{DRIVER}（\code{RECEIVES}）識別，帶有通知時間、回應時間與回應狀態。
 
-一筆請求至多對應一筆行程（\code{TRIP}）。每筆行程由一位司機以一輛車執行，記錄抵達上車點、開始與結束時間以及車資。一筆行程可以有多筆付款紀錄（\code{PAYMENT}），用來保留收款、退款等不同的付款事件；也可以有乘客與司機各一筆評價（\code{RATING}），以 \code{Type} 區分評價者是誰。
+一筆請求至多產生（\code{GENERATE}）一筆行程（\code{TRIP}），每筆行程都必定來自一筆請求。每筆行程由一位司機服務（\code{SERVES}）、使用一輛車（\code{USES}），記錄開始與結束時間以及車資。一筆行程可以產生（\code{GENERATES}）多筆付款紀錄（\code{PAYMENT}），用來保留收款、退款等不同的付款事件；也可以有（\code{HAS}）乘客與司機各一筆評價（\code{RATING}），以 \code{Type} 區分評價者是誰。
 
 % ------------------------------------------------------------
 \subsection{Relational Database Schema Diagram}
 \label{subsection:schema}
 
-ER Diagram 轉換後得到圖 \ref{fig:schemaDiagram} 的 Relational Database Schema，共 11 個關聯：\code{APP_USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{DRIVER_LOCATION}、\code{RIDE_REQUEST}、\code{DISPATCH_NOTIFICATION}、\code{TRIP}、\code{PAYMENT}、\code{RATING}、\code{ANALYTICS_OUTBOX}。因為 \code{USER} 是 PostgreSQL 的保留字，資料表命名為 \code{app_user}。
+ER Diagram 轉換後得到圖 \ref{fig:schemaDiagram} 的 Relational Database Schema，共 11 個關聯，其中 \code{ANALYTICS_OUTBOX} 是實作 outbox 時新增、與其他關聯沒有外部鍵的佇列表，因此不在 ER Diagram 中：\code{APP_USER}、\code{PASSENGER}、\code{DRIVER}、\code{VEHICLE}、\code{DRIVER_LOCATION}、\code{RIDE_REQUEST}、\code{DISPATCH_NOTIFICATION}、\code{TRIP}、\code{PAYMENT}、\code{RATING}、\code{ANALYTICS_OUTBOX}。因為 \code{USER} 是 PostgreSQL 的保留字，資料表命名為 \code{app_user}。
 
 \begin{figure}[htb]
 \centering
-\placeholder{0.98\textwidth}{0.36\textheight}{Relational Database Schema Diagram（待補）}
-% \includegraphics[width=\textwidth]{figures/schema_diagram.png}
+\includegraphics[width=0.92\textwidth]{relational.png}
 \caption{本系統的 Relational Database Schema Diagram}
 \label{fig:schemaDiagram}
 \end{figure}
