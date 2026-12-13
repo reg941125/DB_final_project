@@ -505,7 +505,7 @@ pre.code .s { color: var(--orange-ink); }
     <div class="card" style="padding:22px 28px">
       <div class="flow" style="justify-content:space-between;margin-bottom:14px"><p class="card-label" style="margin:0">正規化設計（ER 圖與關聯綱要圖）</p><b style="font-size:var(--fs-caption);color:var(--green-ink)">業務關聯皆達 4NF</b></div>
       <div class="flow" style="gap:10px;align-items:stretch"><div class="nf"><b><svg class="icon"><use href="#i-check"/></svg>1NF</b><span>欄位皆為單一值</span></div><svg class="icon arrow" style="width:22px;height:22px;align-self:center"><use href="#i-arrow"/></svg><div class="nf"><b><svg class="icon"><use href="#i-check"/></svg>2NF</b><span>無部分相依</span></div><svg class="icon arrow" style="width:22px;height:22px;align-self:center"><use href="#i-arrow"/></svg><div class="nf"><b><svg class="icon"><use href="#i-check"/></svg>3NF</b><span>無遞移相依</span></div><svg class="icon arrow" style="width:22px;height:22px;align-self:center"><use href="#i-arrow"/></svg><div class="nf"><b><svg class="icon"><use href="#i-check"/></svg>BCNF</b><span>決定因子皆為超鍵</span></div><svg class="icon arrow" style="width:22px;height:22px;align-self:center"><use href="#i-arrow"/></svg><div class="nf"><b><svg class="icon"><use href="#i-check"/></svg>4NF</b><span>無非平凡多值相依</span></div></div>
-      <p class="caption" style="margin-top:14px">TRIP 不存 driver_id，經 VEHICLE 查得司機；H3 網格不存，由經緯度即時計算</p>
+      <p class="caption" style="margin-top:14px">TRIP 不存 driver_id，經 VEHICLE 查得司機；業務資料表不另存 H3 編號，由經緯度即時計算</p>
     </div>
     <div class="card grow" style="display:grid;grid-template-columns:1fr 1.15fr;gap:56px;align-items:center;padding:24px 56px">
       <div class="col" style="gap:34px">
