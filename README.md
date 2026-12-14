@@ -220,7 +220,7 @@ python analysis/generate_activity.py                  # 150 位乘客、90 位�
 python analytics_cli.py sync                          # 行為事件同步到 MongoDB
 python analysis/run_sql.py                            # 5 個 SQL 分析（尖峰時段、司機績效、派單漏斗、RFM、取消）
 python analysis/run_mongo.py                          # 2 個 MongoDB 分析（區域查車漏斗、供需缺口）
-python analysis/benchmark.py [--quick]               # 加索引前後與改寫的執行時間（--quick 略過要數分鐘的無索引案例）
+python analysis/benchmark.py [--quick]               # 比較索引的執行時間（--quick 略過移除歷史查詢索引的案例）
 ```
 
 `benchmark.py` 在交易中建立或移除索引，量完即 `ROLLBACK`，不會改到資料表。
@@ -254,12 +254,9 @@ mongorestore --gzip --archive=backup/ride_hailing_analytics.archive.gz
 - [ ] **車輛管理**：目前無法修改車牌（可新增、修改廠牌型號顏色、刪除）。
 - [ ] `SECRET_KEY` 改為從 `.env` 讀取，不要寫死在程式碼中。
 
-### 付款後續重構
+### 既有付款資料升級
 
-- [ ] 評估移除 `PAYMENT.payment_type`、`payment_status` 及兩欄的 CHECK 約束。正常流程僅寫入 `cash` 和 `succeeded`。
-- [ ] 評估將 `TRIP` 與 `PAYMENT` 改成一對零或一，以 `UNIQUE (trip_id)` 強制每趟最多一筆收款。屆時一併調整依行程取最新付款的查詢、索引與圖表。
-- [ ] 確認歷史測試資料的處理方案後，移除 `services.refund_payment()`、取消交易內的退款呼叫及前端歷史付款相容顯示，並評估退役 `remove_request_payment_type()` 升級程式。
-- [ ] 更新 `tests/e2e.py` 的舊退款與欄位升級情境、資料產生腳本及付款相關效能測試。架構調整後以新版資料重新測量。
+啟動網站時，舊版 `payment` 會在同一筆交易中完成升級。原始資料留在 `payment_legacy`。新版 `payment` 以 `trip_id` 為主鍵，每趟已完成行程最多帶入一筆有收款時間、尚未退款的現金收款。刷卡、退款和其他舊紀錄可在封存表查閱。新建的資料庫直接採用新版結構。
 
 ### 已符合
 - [x] 涵蓋一般使用者與業務經營者：一般使用者 = 乘客（叫車者），業務經營者 = 司機

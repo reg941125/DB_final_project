@@ -1,7 +1,7 @@
 -- Schema derived from proposal section 2.3 (Data Dictionary). PostgreSQL.
 -- Note: table USER is named app_user because USER is a reserved word in PostgreSQL.
 DROP TABLE IF EXISTS analytics_outbox, rating, payment, trip, dispatch_notification, ride_request,
-    driver_location, vehicle, driver, passenger, app_user CASCADE;
+    vehicle, driver, passenger, app_user CASCADE;
 
 -- H3 cell ids are derived attributes (computed from lat/lng) and are NOT stored.
 
@@ -36,15 +36,6 @@ CREATE TABLE vehicle (
     color         VARCHAR(30) NOT NULL,
     is_in_use     BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at    TIMESTAMP(0)
-);
-
--- Legacy table retained for existing PostgreSQL data. Live positions are stored in Redis.
-CREATE TABLE driver_location (
-    driver_id  INTEGER PRIMARY KEY
-        REFERENCES driver(user_id) ON DELETE CASCADE ON UPDATE CASCADE,
-    latitude   DECIMAL(9,6) NOT NULL CHECK (latitude  BETWEEN -90  AND 90),
-    longitude  DECIMAL(9,6) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
-    updated_at TIMESTAMP(0)    NOT NULL DEFAULT (LOCALTIMESTAMP(0))
 );
 
 CREATE TABLE ride_request (
@@ -85,21 +76,16 @@ CREATE TABLE trip (
     arrived_at    TIMESTAMP(0),   -- driver reached the pickup point
     start_time    TIMESTAMP(0),
     end_time      TIMESTAMP(0),
-    fare          DECIMAL(10,2) CHECK (fare >= 0),
+    fare          DECIMAL(10,2) NOT NULL CHECK (fare >= 0),
     status        VARCHAR(20) NOT NULL DEFAULT 'assigned'
         CHECK (status IN ('assigned','arrived','ongoing','completed','cancelled'))
 );
 
 CREATE TABLE payment (
-    payment_id     INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    trip_id        INTEGER NOT NULL
+    trip_id        INTEGER PRIMARY KEY
         REFERENCES trip(trip_id) ON DELETE RESTRICT ON UPDATE CASCADE,
-    payment_time   TIMESTAMP(0),
-    amount         DECIMAL(10,2) NOT NULL CHECK (amount >= 0),
-    payment_status VARCHAR(20) NOT NULL
-        CHECK (payment_status IN ('pending','succeeded','failed','refunded')),
-    payment_type   VARCHAR(20) NOT NULL
-        CHECK (payment_type IN ('cash','card','mobile'))
+    payment_time   TIMESTAMP(0) NOT NULL,
+    amount         DECIMAL(10,2) NOT NULL CHECK (amount >= 0)
 );
 
 CREATE TABLE rating (
@@ -116,8 +102,6 @@ CREATE TABLE rating (
 CREATE INDEX idx_request_passenger ON ride_request(passenger_id, status);
 CREATE INDEX idx_dispatch_driver   ON dispatch_notification(driver_id, response_status);
 CREATE INDEX idx_trip_driver       ON trip(driver_id, status);
--- history pages look up each trip's latest payment (see analysis/benchmark.py)
-CREATE INDEX idx_payment_trip      ON payment(trip_id, payment_id);
 CREATE UNIQUE INDEX idx_vehicle_one_in_use ON vehicle(driver_id) WHERE is_in_use;
 
 -- Committed behavior events awaiting MongoDB delivery.

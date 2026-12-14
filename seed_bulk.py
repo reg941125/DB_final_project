@@ -191,7 +191,7 @@ def simulate(rng, args, passengers, drivers, start, ids, *, record_events=True):
 
     rows = {k: [] for k in ("request", "dispatch", "trip", "payment", "rating")}
     events = []
-    rid, tid, pay_id, rating_id = ids
+    rid, tid, rating_id = ids
 
     def event(kind, t, **fields):
         if not record_events:
@@ -307,8 +307,7 @@ def simulate(rng, args, passengers, drivers, start, ids, *, record_events=True):
                 ride = timedelta(minutes=max(3, km * 1.3 / speed * 60 * rng.uniform(0.85, 1.25)))
                 ended = started + ride
                 rows["trip"].append((tid, rid, winner.uid, winner.plate, arrived, started, ended, fare, "completed"))
-                pay_id += 1
-                rows["payment"].append((pay_id, tid, ended, fare, "succeeded", "cash"))
+                rows["payment"].append((tid, ended, fare))
                 wait_penalty = 0.6 if eta > timedelta(minutes=10) else 0
                 if rng.random() < 0.85:
                     s = round(min(5, max(1, rng.gauss(winner.quality - wait_penalty, 0.6))))
@@ -372,12 +371,11 @@ def main():
         nxt = conn.execute("""SELECT (SELECT coalesce(max(user_id), 0) FROM app_user) AS u,
                                      (SELECT coalesce(max(request_id), 0) FROM ride_request) AS r,
                                      (SELECT coalesce(max(trip_id), 0) FROM trip) AS t,
-                                     (SELECT coalesce(max(payment_id), 0) FROM payment) AS p,
                                      (SELECT coalesce(max(rating_id), 0) FROM rating) AS g""").fetchone()
         passengers, drivers = build_people(rng, args, start, end, nxt["u"] + 1)
         print("模擬中……")
         rows, events = simulate(rng, args, passengers, drivers, start,
-                                (nxt["r"], nxt["t"], nxt["p"], nxt["g"]), record_events=not args.no_mongo)
+                                (nxt["r"], nxt["t"], nxt["g"]), record_events=not args.no_mongo)
 
         pw = generate_password_hash(DEMO_PASSWORD)
         users = [(p.uid, f"09{p.uid:08d}", f"bulk-passenger-{i + 1:04d}@example.com", f"展示乘客 {i + 1:04d}", pw,
@@ -407,11 +405,10 @@ def main():
                                                 "response_status"), rows["dispatch"])
             copy(cur, "trip", ("trip_id", "request_id", "driver_id", "license_plate", "arrived_at", "start_time",
                                "end_time", "fare", "status"), rows["trip"])
-            copy(cur, "payment", ("payment_id", "trip_id", "payment_time", "amount", "payment_status",
-                                  "payment_type"), rows["payment"])
+            copy(cur, "payment", ("trip_id", "payment_time", "amount"), rows["payment"])
             copy(cur, "rating", ("rating_id", "trip_id", "type", "score", "comment", "created_at"), rows["rating"])
             for table, column in (("app_user", "user_id"), ("ride_request", "request_id"), ("trip", "trip_id"),
-                                  ("payment", "payment_id"), ("rating", "rating_id")):
+                                  ("rating", "rating_id")):
                 cur.execute(f"SELECT setval(pg_get_serial_sequence('{table}', '{column}'), "
                             f"(SELECT max({column}) FROM {table}))")
         conn.execute("ANALYZE")

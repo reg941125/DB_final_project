@@ -130,11 +130,6 @@ def active_request(db, passenger_id):
     ).fetchone()
 
 
-def record_payment(db, trip_id, amount, status, ptype):
-    db.execute("""INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type)
-                  VALUES (%s, LOCALTIMESTAMP(0), %s, %s, %s)""", (trip_id, amount, status, ptype))
-
-
 def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_id=None):
     check_coord(plat, plng)
     check_coord(dlat, dlng)
@@ -292,7 +287,6 @@ def cancel_request(db, passenger_id, request_id):
         elif req["status"] == "matched" and trip and trip["status"] in ("assigned", "arrived"):
             db.execute("UPDATE trip SET status='cancelled' WHERE trip_id=%s", (trip["trip_id"],))
             db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (trip["driver_id"],))
-            refund_payment(db, trip["trip_id"])
         else:
             raise ServiceError("行程已開始或請求已結束,無法取消")
         db.execute("""UPDATE ride_request SET status='cancelled',
@@ -303,16 +297,6 @@ def cancel_request(db, passenger_id, request_id):
     except Exception:
         db.execute("ROLLBACK")
         raise
-
-
-def refund_payment(db, trip_id):
-    """Refund a charge taken at match time; the original charge row is kept for the record."""
-    charged = db.execute("""SELECT amount, payment_type FROM payment
-                            WHERE trip_id=%s AND payment_status='succeeded'""", (trip_id,)).fetchone()
-    refunded = db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='refunded'",
-                          (trip_id,)).fetchone()
-    if charged and not refunded:
-        record_payment(db, trip_id, charged["amount"], "refunded", charged["payment_type"])
 
 
 # ---------- trip lifecycle ----------
@@ -331,14 +315,15 @@ def advance_trip(db, driver_id, trip_id):
             db.execute("UPDATE trip SET status=%s, start_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
                        (new, trip_id))
         elif new == "completed":
-            db.execute("UPDATE trip SET status=%s, end_time=LOCALTIMESTAMP(0) WHERE trip_id=%s",
-                       (new, trip_id))
+            completed = db.execute("""
+                UPDATE trip SET status=%s, end_time=LOCALTIMESTAMP(0),
+                    fare=COALESCE(fare, (SELECT estimated_fare FROM ride_request WHERE request_id=trip.request_id))
+                WHERE trip_id=%s RETURNING end_time, fare
+            """, (new, trip_id)).fetchone()
             db.execute("UPDATE driver SET status='available' WHERE user_id=%s", (driver_id,))
-            paid = db.execute("SELECT 1 FROM payment WHERE trip_id=%s AND payment_status='succeeded'",
-                              (trip_id,)).fetchone()
-            if not paid:
-                # demo: cash is handed over before getting out, so the trip completes as paid
-                record_payment(db, trip_id, t["fare"], "succeeded", "cash")
+            db.execute("""INSERT INTO payment(trip_id, payment_time, amount) VALUES (%s, %s, %s)
+                          ON CONFLICT (trip_id) DO NOTHING""",
+                       (trip_id, completed["end_time"], completed["fare"]))
         db.execute("COMMIT")
     except Exception:
         db.execute("ROLLBACK")

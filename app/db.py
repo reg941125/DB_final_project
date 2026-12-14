@@ -60,6 +60,48 @@ def remove_request_payment_type(url):
             db.execute("ALTER TABLE ride_request DROP COLUMN IF EXISTS payment_type")
 
 
+def migrate_cash_payments(url):
+    """Keep a snapshot of the old ledger and move completed cash receipts to the new model."""
+    legacy_column = """
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'payment'::regclass
+          AND attname = 'payment_id' AND NOT attisdropped
+    """
+    with connect(url) as db:
+        if db.execute(legacy_column).fetchone() is None:
+            return
+        with db.transaction():
+            db.execute("LOCK TABLE payment IN ACCESS EXCLUSIVE MODE")
+            if db.execute(legacy_column).fetchone() is None:
+                return
+            db.execute("CREATE TABLE payment_legacy AS TABLE payment")
+            db.execute("""
+                WITH receipts AS (
+                    SELECT DISTINCT ON (p.trip_id) p.payment_id
+                    FROM payment p JOIN trip t USING (trip_id)
+                    WHERE t.status = 'completed' AND p.payment_time IS NOT NULL
+                      AND p.payment_type = 'cash' AND p.payment_status = 'succeeded'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM payment refund
+                          WHERE refund.trip_id = p.trip_id AND refund.payment_id > p.payment_id
+                            AND refund.payment_type = 'cash' AND refund.payment_status = 'refunded'
+                      )
+                    ORDER BY p.trip_id, p.payment_id DESC
+                )
+                DELETE FROM payment p
+                WHERE NOT EXISTS (SELECT 1 FROM receipts r WHERE r.payment_id = p.payment_id)
+            """)
+            db.execute("""
+                ALTER TABLE payment
+                    DROP CONSTRAINT payment_pkey,
+                    DROP COLUMN payment_id,
+                    DROP COLUMN payment_type,
+                    DROP COLUMN payment_status,
+                    ALTER COLUMN payment_time SET NOT NULL,
+                    ADD PRIMARY KEY (trip_id)
+            """)
+
+
 def ensure_trip_timeline(url):
     """Upgrade existing databases: trips record when the driver reached the pickup point."""
     with connect(url) as db:

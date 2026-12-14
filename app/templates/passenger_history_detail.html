@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import icon, rating, star_input, ride_record_status, payment_record_status, payment_method, payment_entry_label, rating_score, vehicle_swatch, show_time, route_stop, review_entry %}
+{% from "_ui.html" import icon, rating, star_input, ride_record_status, payment_record_status, payment_method, rating_score, vehicle_swatch, show_time, route_stop, review_entry %}
 {% block page_class %}record-detail-page{% endblock %}
 {% block dashboard_title %}
   <div class="topbar-heading">
@@ -64,15 +64,13 @@
         <dt>付款方式</dt><dd>{{ payment_method(record) }}</dd>
         <dt>付款狀態</dt><dd>{{ payment_record_status(record) }}</dd>
       </dl>
-      {% if payments %}
+      {% if record.payment_time %}
         <ol class="payment-timeline" aria-label="付款明細">
-          {% for p in payments %}
-            <li>
-              <span class="muted">{{ show_time(p.payment_time) }}</span>
-              <span>{{ payment_entry_label(p) }}</span>
-              <strong>{{ '−' if p.payment_status == 'refunded' }}NT${{ '{:,.0f}'.format(p.amount) }}</strong>
-            </li>
-          {% endfor %}
+          <li>
+            <span class="muted">{{ show_time(record.payment_time) }}</span>
+            <span>收款</span>
+            <strong>NT${{ '{:,.0f}'.format(record.payment_amount) }}</strong>
+          </li>
         </ol>
       {% else %}
         <p class="muted">{{ '行程完成時將自動登記現金收款。' if status in ('assigned', 'arrived', 'ongoing') else '尚無付款紀錄。' }}</p>

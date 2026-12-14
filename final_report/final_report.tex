@@ -196,11 +196,11 @@ B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜�
 \label{subsection:dd}
 \begingroup\setlength{\intextsep}{3pt plus 1pt}
 
-表 \ref{tab:dd-user} 到表 \ref{tab:dd-outbox} 是 10 個資料表的欄位資訊，完整定義見 GitHub 上的 \code{app/schema.sql}。業務時間欄位為 \code{timestamp(0)}。註冊、叫車、通知及評價建立時間預設為目前時間，取消、回應及行程進度時間可為空，付款時間不可為空。Outbox 的時間欄位為 \code{timestamptz}，僅 \code{occurred_at} 預設 \code{clock_timestamp()}；經緯度欄位皆有範圍檢查（緯度 $[-90, 90]$、經度 $[-180, 180]$）。
+表 \ref{tab:dd-user} 到表 \ref{tab:dd-outbox} 列出本報告的資料表設計。業務時間欄位為 \code{timestamp(0)}。註冊、叫車、通知及評價建立時間預設為目前時間，取消、回應及行程進度時間可為空，付款時間不可為空。Outbox 的時間欄位為 \code{timestamptz}，僅 \code{occurred_at} 預設 \code{clock_timestamp()}；經緯度欄位皆有範圍檢查（緯度 $[-90, 90]$、經度 $[-180, 180]$）。
 
 \begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-user\_id & 使用者代號 & int & PK & Not Null & IDENTITY \\
+user\_id & 使用者代號 & int & PK & Not Null & \\
 phone\_number & 電話號碼 & varchar(20) & & Not Null & \\
 email & 登入用信箱 & varchar(100) & & Unique, 可為空 & \\
 name & 姓名 & varchar(50) & & Not Null & \\
@@ -231,9 +231,9 @@ brand & 廠牌 & varchar(50) & & Not Null & \\
 model & 型號 & varchar(50) & & Not Null & \\
 color & 顏色 & varchar(30) & & Not Null & \\
 is\_in\_use & 是否為接單用車 & boolean & & Not Null, Default false & \\
-deleted\_at & 刪除時間 & timestamp & & & 空值代表未刪除 \\
+deleted\_at & 刪除時間 & timestamp & & & \\
 \midrule
-\multicolumn{6}{l}{Unique (driver\_id) WHERE is\_in\_use（部分唯一索引）} \\
+\multicolumn{6}{l}{Partial Unique Index: \code{(driver_id) WHERE is_in_use = TRUE}} \\
 \ddtrig
 \multicolumn{2}{l}{driver\_id: DRIVER(user\_id)} & Restrict & Cascade & & \\
 \bottomrule\end{tabular}}
@@ -244,7 +244,7 @@ deleted\_at & 刪除時間 & timestamp & & & 空值代表未刪除 \\
 
 \begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-request\_id & 叫車請求代號 & int & PK & Not Null & IDENTITY \\
+request\_id & 叫車請求代號 & int & PK & Not Null & \\
 passenger\_id & 提出請求的乘客 & int & FK: PASSENGER & Not Null & \\
 request\_time & 叫車時間 & timestamp & & Not Null & \\
 pickup\_latitude / \_longitude & 上車點緯度／經度 & decimal(9,6) & & Not Null & 經緯度範圍 \\
@@ -275,12 +275,12 @@ response\_status & 回應狀態 & varchar(20) & & Not Null, Default pending & \{
 
 \begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-trip\_id & 行程代號 & int & PK & Not Null & IDENTITY \\
+trip\_id & 行程代號 & int & PK & Not Null & \\
 request\_id & 對應的叫車請求 & int & FK: RIDE\_REQUEST & Not Null, Unique & \\
 driver\_id & 承接的司機 & int & FK: DRIVER & Not Null & \\
 license\_plate & 使用的車輛 & varchar(15) & FK: VEHICLE & Not Null & \\
 arrived\_at / start\_time / end\_time & 抵達上車點／開始／結束時間 & timestamp & & & \\
-fare & 行程車資 & decimal(10,2) & & 可為空 & $\ge 0$，網站接單時帶入預估車資 \\
+fare & 行程車資 & decimal(10,2) & & Not Null & $\ge 0$ \\
 status & 行程狀態 & varchar(20) & & Not Null, Default assigned & \{assigned, arrived, ongoing, \\
  & & & & & \ completed, cancelled\} \\
 \ddtrig
@@ -304,7 +304,7 @@ amount & 收款金額 & decimal(10,2) & & Not Null & $\ge 0$ \\
 
 \begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-rating\_id & 評價代號 & int & PK & Not Null & IDENTITY \\
+rating\_id & 評價代號 & int & PK & Not Null & \\
 trip\_id & 對應的行程 & int & FK: TRIP & Not Null & \\
 type & 評價者身分 & varchar(10) & & Not Null & \{passenger, driver\} \\
 score & 分數 & int & & Not Null & 1--5 \\
@@ -320,10 +320,10 @@ created\_at & 評價時間 & timestamp & & Not Null & \\
 
 \begin{table}[H]\centering\scriptsize
 \adjustbox{max width=\columnwidth}{\begin{tabular}{llllll}\ddhead
-event\_id & 事件代號 & uuid & PK & Not Null & 由後端產生 \\
+event\_id & 事件代號 & uuid & PK & Not Null & \\
 occurred\_at & 事件發生時間 & timestamptz & & Not Null & \\
 payload & 事件內容 & jsonb & & Not Null & \\
-published\_at & 同步到 MongoDB 的時間 & timestamptz & & & 空值代表尚未同步 \\
+published\_at & 同步到 MongoDB 的時間 & timestamptz & & & \\
 \bottomrule\end{tabular}}
 \caption{資料表 ANALYTICS\_OUTBOX 的欄位資訊}\label{tab:dd-outbox}
 \end{table}
@@ -333,17 +333,15 @@ published\_at & 同步到 MongoDB 的時間 & timestamptz & & & 空值代表尚�
 \subsection{正規化分析}
 \label{subsection:normalization}
 
-\textbf{1NF。}業務關聯以獨立的 \code{DISPATCH_NOTIFICATION} 表示一筆請求通知多位司機，使用者的多重身分也分別以 \code{PASSENGER}、\code{DRIVER} 表示。\code{ANALYTICS_OUTBOX.payload} 是刻意保存的 JSON 文件，供同步與查車事件歸因使用。
+\textbf{1NF。}業務關聯的每個欄位在一筆資料列中只存一個值。例如，\code{DISPATCH_NOTIFICATION} 每列只記錄一筆請求對一位司機的通知，使用者的乘客與司機身分分別由 \code{PASSENGER} 與 \code{DRIVER} 記錄。\code{ANALYTICS_OUTBOX.payload} 以 JSON 文件保存同步所需的事件資料，以下分析聚焦於業務關聯。
 
-\textbf{2NF。}\code{DISPATCH_NOTIFICATION} 的通知與回應資料依賴完整的複合主鍵 \code{(request_id, driver_id)}。\code{RATING} 的評分、評論及建立時間也依賴整組複合候選鍵 \code{(trip_id, type)}。\code{PAYMENT} 的候選鍵為 \code{trip_id}，\code{payment_time} 與 \code{amount} 依賴完整主鍵。其餘業務關聯的候選鍵為單欄，沒有部分相依。
+\textbf{2NF。}\code{DISPATCH_NOTIFICATION} 的通知與回應資料依賴完整的複合主鍵 \code{(request_id, driver_id)}。\code{RATING} 的評分、評論及建立時間由 \code{rating_id} 或完整的複合候選鍵 \code{(trip_id, type)} 決定。其餘業務關聯的候選鍵皆為單欄，因此各業務關聯皆符合 2NF。
 
-\textbf{3NF 與 BCNF。}\code{DRIVER.license_no} 與 \code{TRIP.request_id} 是非空且唯一的候選鍵。\code{APP_USER.email} 允許空值，因此不列為候選鍵。H3 編號未另存為業務表欄位。以下說明兩項刻意保留的資料：
-\begin{itemize}
-\item \textbf{\code{TRIP.driver_id}}：在本系統固定車輛所有權的模型下，\code{License_plate} $\rightarrow$ \code{Driver_id}，\code{TRIP} 中存在 \code{Trip_id} $\rightarrow$ \code{License_plate} $\rightarrow$ \code{Driver_id} 的遞移相依，因此 \code{TRIP} 滿足 2NF，但不符合 3NF 或 BCNF。我們保留它，是因為「某司機的行程」是司機端最常用的查詢，可以直接在 \code{trip(driver_id, status)} 上建索引而不必經過 \code{VEHICLE}。不一致的風險由程式控制：車牌一律取自同一筆交易中鎖定的司機本人的使用中車輛，系統也不提供修改行程司機、車牌或車主的功能。
-\item \textbf{\code{RIDE_REQUEST.estimated_fare} 與 \code{TRIP.fare}}：預估車資雖然是由上下車點依公式算出，但它記錄的是「乘客叫車當下確認的價格」。費率日後可能調整，因此它不是對經緯度的功能相依，而是一筆歷史事實，必須存下來。\code{TRIP.fare} 在接單時由預估車資複製而來，保留它是為了讓實際車資日後可以和預估車資不同。目前採固定車資制，加價或優惠僅屬未來擴充的可能性，尚未實作。
-\end{itemize}
+\textbf{3NF 與 BCNF。}\code{DRIVER.license_no} 與 \code{TRIP.request_id} 皆為非空且唯一的候選鍵。\code{APP_USER} 的候選鍵為 \code{user_id}。固定車輛所有權的設計使 \code{TRIP} 存在 \code{license_plate} $\rightarrow$ \code{driver_id} 的函數相依。車牌可以重複出現在不同行程中，\code{driver_id} 又不屬於任何候選鍵，因此這項相依同時違反 3NF 與 BCNF。保留 \code{driver_id} 可用 \code{trip(driver_id, status)} 索引直接查詢司機的行程。接單交易會從已鎖定的司機資料取得該司機的使用中車輛，以維持車牌與司機的一致性。
 
-\textbf{4NF。}在本系統已辨識的業務相依下，多位司機的通知與雙向評價各自拆為獨立關聯。付款紀錄與行程紀錄具有不同的業務意義，且付款資料僅在行程完成時存在，因此分別保存於 \code{TRIP} 與 \code{PAYMENT}；\code{PAYMENT} 唯一的非平凡相依由主鍵 \code{trip_id} 決定，不存在違反 3NF、BCNF 或 4NF 的相依。正規化設計的業務關聯可達 4NF。實作保留 \code{TRIP.driver_id}，使車牌決定司機的相依也成為由非超級鍵決定的非平凡多值相依，因此實作的 \code{TRIP} 僅符合 2NF，其餘業務關聯維持 4NF。Outbox 的 JSON 文件為同步用途，另行處理。
+\code{RIDE_REQUEST.estimated_fare} 記錄乘客叫車時按當時費率確認的金額。同一組座標若適用不同時期的費率，可能對應不同報價。\code{TRIP.fare} 記錄行程車資，由行程的候選鍵決定。現行固定車資流程會讓兩欄金額相同，這是跨表的資料一致性規則。
+
+\textbf{4NF。}派單通知與雙向評價分表儲存，避免將兩組資料組合後產生重複。\code{PAYMENT} 以 \code{trip_id} 為主鍵，每趟至多一筆收款。車牌決定司機也是由非超級鍵決定的非平凡多值相依，因此 \code{TRIP} 維持在 2NF。按已辨識的業務相依，其餘業務關聯可達 4NF。
 
 % ------------------------------------------------------------
 \subsection{前端設計}

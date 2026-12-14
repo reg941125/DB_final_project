@@ -131,7 +131,7 @@
       </div>
       </div>
       <div class="passenger-card-footer">
-        {% if t and t.paid_with %}{% set pay_note = '現金 · 已付款' if t.paid_with == 'cash' else '已有歷史付款紀錄' %}
+        {% if t and t.payment_time %}{% set pay_note = '現金 · 已付款' %}
         {% elif unavailable %}{% set pay_note = '未收費' %}
         {% else %}{% set pay_note = '現金 · 請於下車前支付' %}{% endif %}
         {{ fare_summary(r.estimated_fare, pay_note, none if t else '預估車資') }}

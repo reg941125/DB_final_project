@@ -70,9 +70,7 @@ def create_app(database_url=None):
     app.jinja_env.globals.update(PLACES=PLACES)
     ZH = {"pending": "媒合中", "matched": "已媒合", "unavailable": "附近無司機", "cancelled": "已取消",
           "expired": "已逾時", "assigned": "司機前往中", "arrived": "司機已抵達", "ongoing": "行程中",
-          "completed": "已完成", "offline": "離線", "available": "上線可接單", "busy": "任務中",
-          "cash": "現金", "card": "信用卡", "mobile": "行動支付", "succeeded": "已付款",
-          "failed": "失敗", "refunded": "已退款"}
+          "completed": "已完成", "offline": "離線", "available": "上線可接單", "busy": "任務中"}
     app.jinja_env.filters["zh"] = lambda v: ZH.get(v, v)
 
     dbm.ensure_database(app.config["DATABASE_URL"])
@@ -82,9 +80,9 @@ def create_app(database_url=None):
         dbm.ensure_vehicle_selection(app.config["DATABASE_URL"])
         dbm.remove_request_payment_type(app.config["DATABASE_URL"])
         dbm.ensure_trip_timeline(app.config["DATABASE_URL"])
+        dbm.migrate_cash_payments(app.config["DATABASE_URL"])
         with dbm.connect(app.config["DATABASE_URL"]) as conn:
             conn.execute(analytics.OUTBOX_DDL)
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_trip ON payment(trip_id, payment_id)")
 
     # ---------- helpers ----------
     def login_required(role):
@@ -270,12 +268,10 @@ def create_app(database_url=None):
                 (active["request_id"],)).fetchone()["n"]
             info["trip"] = db.execute(
                 """SELECT t.*, u.name AS driver_name, u.phone_number AS driver_phone,
-                           v.brand, v.model, v.color,
-                           (SELECT payment_type FROM payment
-                            WHERE trip_id = t.trip_id AND payment_status = 'succeeded'
-                            ORDER BY payment_id DESC LIMIT 1) AS paid_with
+                           v.brand, v.model, v.color, p.payment_time
                    FROM trip t JOIN app_user u ON u.user_id = t.driver_id
                    JOIN vehicle v ON v.license_plate = t.license_plate
+                   LEFT JOIN payment p ON p.trip_id=t.trip_id
                    WHERE t.request_id=%s""", (active["request_id"],)).fetchone()
         map_data = None
         if active:
@@ -293,16 +289,13 @@ def create_app(database_url=None):
         history = db.execute(
             """SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
                       t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
-                      p.payment_status, p.payment_time, p.payment_type,
+                      p.payment_time, p.amount AS payment_amount,
                       given.score AS given_score, given.comment AS given_comment,
                       received.score AS received_score, received.comment AS received_comment
                FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
                LEFT JOIN app_user u ON u.user_id=t.driver_id
                LEFT JOIN vehicle v ON v.license_plate=t.license_plate
-               LEFT JOIN LATERAL (
-                   SELECT payment_status, payment_time, payment_type FROM payment
-                   WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
-               ) p ON TRUE
+               LEFT JOIN payment p ON p.trip_id=t.trip_id
                LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'
                LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='driver'
                WHERE r.passenger_id=%s AND r.request_id=COALESCE(%s, r.request_id)
@@ -345,11 +338,7 @@ def create_app(database_url=None):
             average = db.execute(
                 """SELECT AVG(g.score) AS score FROM rating g JOIN trip t USING(trip_id)
                    WHERE t.driver_id=%s AND g.type='passenger'""", (record["driver_id"],)).fetchone()["score"]
-        payments = []
-        if record["trip_id"] is not None:
-            payments = db.execute("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id",
-                                  (record["trip_id"],)).fetchall()
-        return render_template("passenger_history_detail.html", record=record, payments=payments,
+        return render_template("passenger_history_detail.html", record=record,
                                driver_average=average,
                                duration_minutes=minutes_between(record["start_time"], record["end_time"]))
 
@@ -437,16 +426,13 @@ def create_app(database_url=None):
             """SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
                       r.destination_longitude, r.estimated_fare, r.passenger_id,
                       u.name AS passenger_name, v.brand, v.model, v.color,
-                      p.payment_status, p.payment_time, p.payment_type,
+                      p.payment_time, p.amount AS payment_amount,
                       given.score AS given_score, given.comment AS given_comment,
                       received.score AS received_score, received.comment AS received_comment
                FROM trip t JOIN ride_request r USING(request_id)
                JOIN app_user u ON u.user_id=r.passenger_id
                LEFT JOIN vehicle v ON v.license_plate=t.license_plate
-               LEFT JOIN LATERAL (
-                   SELECT payment_status, payment_time, payment_type FROM payment
-                   WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
-               ) p ON TRUE
+               LEFT JOIN payment p ON p.trip_id=t.trip_id
                LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
                LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='passenger'
                WHERE t.driver_id=%s AND t.trip_id=COALESCE(%s, t.trip_id)
@@ -472,8 +458,7 @@ def create_app(database_url=None):
             """SELECT AVG(g.score) AS score FROM rating g JOIN trip t USING(trip_id)
                JOIN ride_request r USING(request_id)
                WHERE r.passenger_id=%s AND g.type='driver'""", (record["passenger_id"],)).fetchone()["score"]
-        payments = db.execute("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id", (tid,)).fetchall()
-        return render_template("driver_history_detail.html", record=record, payments=payments,
+        return render_template("driver_history_detail.html", record=record,
                                passenger_average=average, driver_status=me["status"],
                                duration_minutes=record["duration"])
 

@@ -26,7 +26,7 @@ alice, bob = client("alice@example.com", "passenger"), client("bob@example.com",
 d1, d2, d3 = (client(f"d{i}@example.com", "driver") for i in (1, 2, 3))
 for d in (d1, d2, d3):
     post(d, "/driver/status", to="online")
-check("drivers online", {r["status"] for r in q("SELECT status FROM driver WHERE license_no<>'L-0004'")} == {"available"})
+check("drivers online", {r["status"] for r in q("SELECT status FROM driver WHERE license_no IN ('L-0001','L-0002','L-0003')")} == {"available"})
 check("driver status follows the driver between pages",
       all('driver-status-badge available">接單中' in d2.get(path).get_data(as_text=True)
           for path in ("/driver", "/driver/vehicles", "/driver/history")))
@@ -117,20 +117,26 @@ check("cancel after completion refused", "無法取消" in post(alice, f"/passen
 detail_url = f"/passenger/history/{rid['request_id']}"
 history = alice.get("/passenger/history").get_data(as_text=True)
 check("passenger list links to a detail page and displays time without seconds",
-      f'href="{detail_url}"' in history and 'id="panel-payments"' in history
-      and re.search(r'<time datetime="[^"]+">\d{2}:\d{2}</time>', history) is not None)
+      f'href="{detail_url}"' in history and 'id="panel-trips"' in history
+      and re.search(r'<time class="record-row-time" datetime="[^"]+">\d{2}:\d{2}</time>', history) is not None)
 check("another passenger cannot view trip details", bob.get(detail_url).status_code == 404)
-cash_rows = q("SELECT payment_status, payment_type, amount FROM payment WHERE trip_id=%s", trip["trip_id"])
+post(d2, f"/driver/trip/{trip['trip_id']}/advance")
+cash_rows = q("SELECT * FROM payment WHERE trip_id=%s", trip["trip_id"])
 check("a cash trip is marked paid automatically when completed",
-      [(r["payment_status"], r["payment_type"], r["amount"]) for r in cash_rows] == [("succeeded", "cash", trip["fare"])])
+      len(cash_rows) == 1 and set(cash_rows[0]) == {"trip_id", "payment_time", "amount"}
+      and cash_rows[0]["amount"] == trip["fare"]
+      and cash_rows[0]["payment_time"] == q("SELECT end_time FROM trip WHERE trip_id=%s", trip["trip_id"])[0]["end_time"])
 check("manual payment is no longer offered", alice.post(f"/passenger/pay/{trip['trip_id']}").status_code == 404)
 paid_detail = alice.get(detail_url).get_data(as_text=True)
 check("ride details show the cash payment", "現金" in paid_detail and "已付款" in paid_detail and "收款" in paid_detail)
+driver_paid_detail = d2.get(f"/driver/history/{trip['trip_id']}").get_data(as_text=True)
+check("driver details show the same cash receipt",
+      all(label in driver_paid_detail for label in ("現金", "已付款", "付款明細")))
 post(alice, f"/passenger/rate/{trip['trip_id']}", score="5", comment="很棒")
-driver_history = post(d2, f"/driver/rate/{trip['trip_id']}", score="4", comment="ok")
-check("driver rating returns to trip history with route and passenger review",
-      'href="/driver" aria-label="回首頁"' in driver_history and "已評價" in driver_history
-      and "台大正門" in driver_history and "台北 101" in driver_history and "很棒" in driver_history)
+driver_detail = post(d2, f"/driver/rate/{trip['trip_id']}", score="4", comment="ok")
+check("driver rating returns to trip details with the route and both reviews",
+      'href="/driver/history" aria-label="返回行程紀錄"' in driver_detail
+      and all(label in driver_detail for label in ("台大正門", "台北 101", "很棒", "ok")))
 check("driver history is restricted to drivers", alice.get("/driver/history").location == "/login")
 check("2 ratings", len(q("SELECT 1 FROM rating")) == 2)
 detail = alice.get(detail_url).get_data(as_text=True)
@@ -147,26 +153,12 @@ post(bob, "/passenger/request", pickup_place="台大正門", dest_place="公館�
 r2 = q("SELECT * FROM ride_request ORDER BY request_id DESC")[0]
 post(d1, f"/driver/respond/{r2['request_id']}", action="accept", plate="ABC-1234") if q("SELECT 1 FROM dispatch_notification WHERE request_id=%s AND driver_id=(SELECT user_id FROM driver WHERE license_no='L-0001')", r2["request_id"]) else None
 post(d2, f"/driver/respond/{r2['request_id']}", action="accept", plate="DEF-5678") if q("SELECT 1 FROM ride_request WHERE request_id=%s AND status='pending'", r2["request_id"]) else None
-card_trip = q("SELECT trip_id, fare FROM trip WHERE request_id=%s", r2["request_id"])[0]
-check("matching does not create a payment", not q("SELECT 1 FROM payment WHERE trip_id=%s", card_trip["trip_id"]))
-with dbm.connect(app.config["DATABASE_URL"]) as conn:
-    conn.execute("ALTER TABLE ride_request ADD COLUMN payment_type VARCHAR(20) DEFAULT 'card'")
-    conn.execute(
-        "INSERT INTO payment(trip_id, payment_time, amount, payment_status, payment_type) "
-        "VALUES (%s, LOCALTIMESTAMP(0), %s, 'succeeded', 'card')",
-        (card_trip["trip_id"], card_trip["fare"]),
-    )
-dbm.remove_request_payment_type(app.config["DATABASE_URL"])
-dbm.remove_request_payment_type(app.config["DATABASE_URL"])
-check("migration removes the old column and preserves historical payments",
-      "payment_type" not in q("SELECT * FROM ride_request WHERE request_id=%s", r2["request_id"])[0]
-      and q("SELECT payment_type FROM payment WHERE trip_id=%s", card_trip["trip_id"])[0]["payment_type"] == "card")
+cancelled_trip_id = q("SELECT trip_id FROM trip WHERE request_id=%s", r2["request_id"])[0]["trip_id"]
+check("matching does not create a payment", not q("SELECT 1 FROM payment WHERE trip_id=%s", cancelled_trip_id))
 post(bob, f"/passenger/cancel/{r2['request_id']}")
-check("cancelling a charged card trip records a refund and keeps the charge",
-      [r["payment_status"] for r in q("SELECT * FROM payment WHERE trip_id=%s ORDER BY payment_id", card_trip["trip_id"])]
-      == ["succeeded", "refunded"])
-check("refund appears in the payment history",
-      "信用卡 · 已退款" in bob.get("/passenger/history").get_data(as_text=True))
+check("cancelling a matched trip does not create a payment",
+      not q("SELECT 1 FROM payment WHERE trip_id=%s", cancelled_trip_id)
+      and "未收費" in bob.get(f"/passenger/history/{r2['request_id']}").get_data(as_text=True))
 check("matched cancel -> request+trip cancelled", q("SELECT status FROM ride_request ORDER BY request_id DESC")[0]["status"] == "cancelled"
       and q("SELECT status FROM trip ORDER BY trip_id DESC")[0]["status"] == "cancelled")
 check("drivers freed", {r["status"] for r in q("SELECT status FROM driver WHERE license_no IN ('L-0001','L-0002')")} == {"available"})

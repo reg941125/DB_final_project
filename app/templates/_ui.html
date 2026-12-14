@@ -94,10 +94,8 @@
 {% endmacro %}
 
 {% macro payment_record_status(record) %}
-  {% if record.payment_status == 'succeeded' %}
+  {% if record.payment_time %}
     <span class="badge succeeded">已付款</span>
-  {% elif record.payment_status %}
-    <span class="muted">歷史付款紀錄</span>
   {% elif record.trip_status == 'completed' %}
     <span class="muted">尚無收款紀錄</span>
   {% else %}
@@ -106,17 +104,8 @@
 {% endmacro %}
 
 {% macro payment_method(record) -%}
-  {%- if record.payment_type == 'cash' and record.payment_status == 'succeeded' -%}現金
-  {%- elif record.payment_status and record.payment_type -%}{{ record.payment_type|zh }}（歷史紀錄）
-  {%- elif record.category == 'active' -%}現金
+  {%- if record.payment_time or record.category == 'active' -%}現金
   {%- else -%}—
-  {%- endif -%}
-{%- endmacro %}
-
-{% macro payment_entry_label(payment) -%}
-  {%- if payment.payment_status == 'succeeded' -%}{{ '收款' if payment.payment_type == 'cash' else '歷史入帳' }}
-  {%- elif payment.payment_status == 'refunded' -%}歷史沖銷
-  {%- else -%}歷史紀錄（未入帳）
   {%- endif -%}
 {%- endmacro %}
 

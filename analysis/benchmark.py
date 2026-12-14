@@ -1,12 +1,12 @@
-"""Index / SQL-rewrite benchmark for the history pages (the heaviest queries the website runs).
+"""Index benchmark for the history pages and active-trip polling.
 
 Each variant runs inside its own transaction: indexes are created or dropped there and the
 transaction is rolled back afterwards, so the schema is left unchanged (PostgreSQL DDL is
 transactional). Every query runs once to warm the cache, then RUNS times with
 EXPLAIN (ANALYZE) and the reported "Execution Time" is collected.
 
-    python analysis/benchmark.py            # all cases (the no-index cases take minutes)
-    python analysis/benchmark.py --quick    # skip the slow "A" cases
+    python analysis/benchmark.py            # all cases
+    python analysis/benchmark.py --quick    # skip the no-index history cases
 """
 import statistics
 import sys
@@ -22,53 +22,29 @@ from app.db import default_url  # noqa: E402
 RUNS = 5
 
 # Driver history page (app/__init__.py driver_records) as the site runs it.
-DRIVER_LATERAL = """
+DRIVER_HISTORY = """
 SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
        r.destination_longitude, r.estimated_fare, r.passenger_id,
-       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time, p.payment_type,
+       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_time, p.amount AS payment_amount,
        given.score AS given_score, received.score AS received_score
 FROM trip t JOIN ride_request r USING(request_id)
 JOIN app_user u ON u.user_id=r.passenger_id
 LEFT JOIN vehicle v ON v.license_plate=t.license_plate
-LEFT JOIN LATERAL (
-    SELECT payment_status, payment_time, payment_type FROM payment
-    WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
-) p ON TRUE
-LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
-LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='passenger'
-WHERE t.driver_id=%(driver)s
-ORDER BY r.request_time DESC, t.trip_id DESC"""
-
-# Rewrite: pick each trip's latest payment once with DISTINCT ON, then hash-join it.
-DRIVER_DISTINCT_ON = """
-SELECT t.*, r.request_time, r.pickup_latitude, r.pickup_longitude, r.destination_latitude,
-       r.destination_longitude, r.estimated_fare, r.passenger_id,
-       u.name AS passenger_name, v.brand, v.model, v.color, p.payment_status, p.payment_time, p.payment_type,
-       given.score AS given_score, received.score AS received_score
-FROM trip t JOIN ride_request r USING(request_id)
-JOIN app_user u ON u.user_id=r.passenger_id
-LEFT JOIN vehicle v ON v.license_plate=t.license_plate
-LEFT JOIN (
-    SELECT DISTINCT ON (trip_id) trip_id, payment_status, payment_time, payment_type
-    FROM payment ORDER BY trip_id, payment_id DESC
-) p ON p.trip_id=t.trip_id
+LEFT JOIN payment p ON p.trip_id=t.trip_id
 LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='driver'
 LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='passenger'
 WHERE t.driver_id=%(driver)s
 ORDER BY r.request_time DESC, t.trip_id DESC"""
 
 # Passenger history page (app/__init__.py passenger_records).
-PASSENGER_LATERAL = """
+PASSENGER_HISTORY = """
 SELECT r.*, t.trip_id, t.driver_id, t.status AS trip_status, t.start_time, t.end_time,
        t.fare, t.license_plate, u.name AS driver_name, v.brand, v.model, v.color,
-       p.payment_status, p.payment_time, p.payment_type, given.score AS given_score, received.score AS received_score
+       p.payment_time, p.amount AS payment_amount, given.score AS given_score, received.score AS received_score
 FROM ride_request r LEFT JOIN trip t ON t.request_id=r.request_id
 LEFT JOIN app_user u ON u.user_id=t.driver_id
 LEFT JOIN vehicle v ON v.license_plate=t.license_plate
-LEFT JOIN LATERAL (
-    SELECT payment_status, payment_time, payment_type FROM payment
-    WHERE trip_id=t.trip_id ORDER BY payment_id DESC LIMIT 1
-) p ON TRUE
+LEFT JOIN payment p ON p.trip_id=t.trip_id
 LEFT JOIN rating given ON given.trip_id=t.trip_id AND given.type='passenger'
 LEFT JOIN rating received ON received.trip_id=t.trip_id AND received.type='driver'
 WHERE r.passenger_id=%(passenger)s
@@ -87,19 +63,11 @@ FROM trip t JOIN ride_request r USING(request_id)
 JOIN app_user u ON u.user_id = r.passenger_id
 WHERE t.driver_id=%(driver)s AND t.status IN ('assigned','arrived','ongoing')"""
 
-NO_PAYMENT_IDX = ["DROP INDEX IF EXISTS idx_payment_trip"]
-WITH_PAYMENT_IDX = ["CREATE INDEX IF NOT EXISTS idx_payment_trip ON payment(trip_id, payment_id)"]
-
 CASES = [
-    ("司機行程紀錄", "A  LATERAL，payment 無索引（原始）", DRIVER_LATERAL, NO_PAYMENT_IDX),
-    ("司機行程紀錄", "B  改寫為 DISTINCT ON，無索引", DRIVER_DISTINCT_ON, NO_PAYMENT_IDX),
-    ("司機行程紀錄", "C  LATERAL ＋ idx_payment_trip", DRIVER_LATERAL, WITH_PAYMENT_IDX),
-    ("司機行程紀錄", "D  C 再移除 idx_trip_driver", DRIVER_LATERAL,
-     WITH_PAYMENT_IDX + ["DROP INDEX idx_trip_driver"]),
-    ("乘客行程紀錄", "A  LATERAL，payment 無索引（原始）", PASSENGER_LATERAL, NO_PAYMENT_IDX),
-    ("乘客行程紀錄", "C  LATERAL ＋ idx_payment_trip", PASSENGER_LATERAL, WITH_PAYMENT_IDX),
-    ("乘客行程紀錄", "D  C 再移除 idx_request_passenger", PASSENGER_LATERAL,
-     WITH_PAYMENT_IDX + ["DROP INDEX idx_request_passenger"]),
+    ("司機行程紀錄", "有 idx_trip_driver", DRIVER_HISTORY, []),
+    ("司機行程紀錄", "移除 idx_trip_driver", DRIVER_HISTORY, ["DROP INDEX idx_trip_driver"]),
+    ("乘客行程紀錄", "有 idx_request_passenger", PASSENGER_HISTORY, []),
+    ("乘客行程紀錄", "移除 idx_request_passenger", PASSENGER_HISTORY, ["DROP INDEX idx_request_passenger"]),
     ("司機輪詢目前行程", "有 idx_trip_driver", DRIVER_ACTIVE_TRIP, []),
     ("司機輪詢目前行程", "移除 idx_trip_driver", DRIVER_ACTIVE_TRIP, ["DROP INDEX idx_trip_driver"]),
     ("司機收到的評價", "有 idx_trip_driver", DRIVER_REVIEWS, []),
@@ -130,7 +98,7 @@ def main():
         print(f"{'查詢':<10} {'寫法':<36} " + " ".join(f"#{i + 1:>7}" for i in range(RUNS)) + "      平均")
         quick = "--quick" in sys.argv
         for page, label, sql, ddl in CASES:
-            if quick and label.startswith("A "):
+            if quick and page.endswith("行程紀錄") and ddl:
                 continue
             try:
                 for statement in ddl:
