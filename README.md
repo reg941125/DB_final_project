@@ -37,31 +37,106 @@ Flask + PostgreSQL + Redis + MongoDB + H3 六邊形網格媒合。
 - 頁面狀態（新通知、媒合成功、行程狀態改變）由 `/api/*/state` 輪詢，有變化時自動重新整理
 - 瀏覽器定位僅在 `localhost` / `127.0.0.1` 或 HTTPS 下可用
 
-## 執行
+## 本機啟動流程
 
-在 Windows 上可參考[本機資料庫啟動指南](local-databases.md)，依序啟動 PostgreSQL、Redis 和 MongoDB。
+日常使用先確認 PostgreSQL 和 Redis 已啟動，再執行 `python run.py`。只測登入頁或登入功能時，開 PostgreSQL 即可。要同步分析事件或產生報表時，再開 MongoDB。
 
-本機需要 Python、PostgreSQL 和可連線的 Redis 伺服器。Windows 上可用 Docker Desktop（Linux containers）啟動 Redis。若已有 Redis，直接把 `.env` 的 `REDIS_URL` 指向既有服務即可。
+| 服務 | 預設位址 | 何時需要 |
+| --- | --- | --- |
+| PostgreSQL | `localhost:5432` | Flask 啟動、註冊、登入、行程與交易資料 |
+| Redis | `127.0.0.1:6379` | 司機定位、附近司機查詢與媒合 |
+| MongoDB | `127.0.0.1:27017` | 事件同步、分析報表，以及匯入展示用的 MongoDB 歷史事件 |
+| Flask | `127.0.0.1:5000` | 提供網頁與 API |
+
+以下以 Windows PowerShell 為例。資料庫的安裝方式及 Compass 操作可參考[本機資料庫啟動指南](local-databases.md)。
+
+### 1. 第一次設定 Python 環境
+
+安裝 Python 後，在專案根目錄執行以下指令。已有 `.env` 時會沿用原檔。
+
+```powershell
+python -m pip install -r requirements.txt
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
+```
+
+在 `.env` 的 `DATABASE_URL` 填入 PostgreSQL 帳號、密碼及資料庫名稱。使用上表的位址時，可沿用 `.env.example` 裡的 `REDIS_URL` 和 `MONGODB_URI`。若改用其他位址或連接埠，請同步更新 `.env` 與下方的檢查指令。
+
+### 2. 啟動 PostgreSQL
+
+在 PowerShell 查詢服務狀態。若顯示 `Stopped`，在系統管理員 PowerShell 執行 `Start-Service -Name 'postgresql-x64-18'`，服務名稱以查詢結果為準。
+
+```powershell
+Get-Service -Name 'postgresql*'
+Test-NetConnection 127.0.0.1 -Port 5432 -InformationLevel Quiet
+```
+
+預期看到 `Running` 和 `True`。
+
+### 3. 啟動 Redis
+
+**WSL Ubuntu** 和 **Docker Desktop** 擇一。若已經有 Redis 服務，讓 `REDIS_URL` 指向該服務即可。
+
+**WSL Ubuntu**：在 Ubuntu 終端執行。尚未安裝時，先執行 `sudo apt update` 和 `sudo apt install redis-server`。
+
+```bash
+sudo service redis-server start
+redis-cli ping
+```
+
+**Docker Desktop**：開啟 Docker Desktop 並使用 Linux containers。第一次在 PowerShell 建立容器。
 
 ```powershell
 docker run -d --name ride-hailing-redis -p 127.0.0.1:6379:6379 redis:8
+```
+
+已有容器且已停止時，執行 `docker start ride-hailing-redis`。啟動後驗證 Redis 回應。
+
+```powershell
 docker exec ride-hailing-redis redis-cli ping
 ```
 
-看到 `PONG` 後，安裝 Python 依賴並啟動網站。日後容器停止時，執行 `docker start ride-hailing-redis` 即可。
+看到 `PONG` 後，在 Windows PowerShell 確認 Flask 也連得到 Redis，預期看到 `True`。
 
-```bash
-pip install -r requirements.txt
-cp .env.example .env        # 首次設定時複製，再填入 PostgreSQL 密碼
-python run.py               # http://127.0.0.1:5000
+```powershell
+Test-NetConnection 127.0.0.1 -Port 6379 -InformationLevel Quiet
 ```
 
-已有 `.env` 就沿用原檔。Redis 預設連線為 `redis://127.0.0.1:6379/0`，可在 `.env` 用 `REDIS_URL` 改連線，或用 `DRIVER_LOCATION_TTL_SECONDS` 調整有效秒數。升級後司機開啟司機首頁並允許定位，就會開始寫入 Redis。
+### 4. 啟動 MongoDB（需要分析時）
+
+若已將 MongoDB Community Server 安裝成 Windows 服務，可用以下指令檢查。若顯示 `Stopped`，在系統管理員 PowerShell 執行 `Start-Service -Name MongoDB`。
+
+```powershell
+Get-Service -Name MongoDB
+Test-NetConnection 127.0.0.1 -Port 27017 -InformationLevel Quiet
+```
+
+預期看到 `Running` 和 `True`。分析時依照 [MongoDB 行為分析](#mongodb-行為分析)執行 `sync` 和 `report`。
+
+### 5. 啟動 Flask 網站
+
+在專案根目錄開啟 PowerShell 執行，並保持視窗開著。
+
+```powershell
+python run.py
+```
+
+在瀏覽器開啟[登入頁](http://127.0.0.1:5000/login)。首次啟動時，Flask 會初始化 PostgreSQL 資料表。如果指定的資料庫尚未建立，`DATABASE_URL` 使用的帳號需要建立資料庫的權限，也可以先建立空資料庫。
+
+HTML、CSS、JavaScript 和 API 都由 Flask 提供，媒合進度由網頁輪詢。地圖需要網路來載入 Leaflet 和圖磚，測試司機定位時請允許瀏覽器存取位置。
+
+若 `5000` 埠已被其他程式占用，例如 macOS 的 AirPlay 接收器，可用 `python -m flask --app "app:create_app" run --port 5001 --debug` 改用 `5001`，再開啟 [5001 埠的登入頁](http://127.0.0.1:5001/login)。
+
+### 停止網站與資料庫
+
+在執行 Flask 的終端按 `Ctrl+C` 即可關閉網站。若另有執行中的司機模擬或分析腳本，也可在各自的終端按 `Ctrl+C`。資料庫可留著供下次使用。若要一起停，先關閉使用它們的程式，再依啟動方式執行下列指令。
+
+- PostgreSQL 和 MongoDB：在系統管理員 PowerShell 分別執行 `Stop-Service -Name 'postgresql-x64-18'` 和 `Stop-Service -Name MongoDB`。
+- Redis（WSL Ubuntu）：在 Ubuntu 終端執行 `sudo service redis-server stop`。
+- Redis（Docker Desktop）：在 PowerShell 執行 `docker stop ride-hailing-redis`。
+
+### 選用的展示資料
 
 需要 demo 資料時，可在空白的展示資料庫執行 `python run.py --reset`。它會重建專案的 PostgreSQL 資料表、清除該資料庫對應的 Redis 定位，再匯入 demo 帳號。Demo 座標也會過期，試玩時請開著司機頁面並允許瀏覽器定位。
-> **macOS 注意**：5000 埠預設被「AirPlay 接收器」佔用，直接執行會出現 `Address already in use` 或瀏覽器回 403。擇一處理：
-> - 到「系統設定 → 一般 → AirDrop 與接力」關閉「AirPlay 接收器」，再照上面執行；或
-> - 改用其他埠號啟動：`flask --app "app:create_app" run --port 5001 --debug`，開 http://127.0.0.1:5001
 
 Demo 帳號（密碼皆 `pass1234`）：乘客 `alice@example.com`、`bob@example.com`；司機 `d1`~`d4@example.com`；乘客兼司機 `carol@example.com`（可在帳戶選單切換身分）。
 
