@@ -326,19 +326,29 @@ dialog { pointer-events: auto; }
 /* ==========================================================================
    Auth pages
    ========================================================================== */
-.auth { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
-.auth .container { display: flex; flex-direction: column; width: 100%; max-width: 480px; min-height: 0; margin-block: 0; padding-block: clamp(8px, 3dvh, 24px); }
-.auth .form-card { min-height: 0; margin-block: auto; overflow-y: auto; overscroll-behavior-y: contain; }
+.auth { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh; }
+.auth .container { display: flex; flex-direction: column; width: 100%; max-width: 480px; margin-block: 0; padding-block: clamp(8px, 3vh, 24px); }
+.auth .form-card { margin-block: auto; }
 .form-card { padding: clamp(24px, 5vw, 40px); }
 .auth-heading { margin: 0 0 var(--s3); text-align: center; }
 .auth .field input { display: block; width: 100%; }
 .auth button[type=submit] { display: flex; margin-top: var(--s1); }
 .auth-footer { margin-top: var(--s3); text-align: center; color: var(--text-2); font-size: var(--fs-subhead); }
 
+.login-page .container {
+  --login-gutter: clamp(var(--s2), 5vw, var(--s4));
+  padding-left: max(var(--login-gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--login-gutter), env(safe-area-inset-right, 0px));
+  padding-bottom: max(clamp(var(--s1), 3vh, var(--s3)), env(safe-area-inset-bottom, 0px));
+  overflow-wrap: anywhere;
+}
+.login-page .role-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 @media (min-width: 768px) {
   html:has(.register-page) { overflow: clip; }
-  .auth.register-page { overflow: clip; }
-  .auth.register-page .form-card { overflow: visible; }
+  .auth.register-page { grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: clip; }
+  .auth.register-page .container { min-height: 0; padding-block: clamp(8px, 3dvh, 24px); }
+  .auth.register-page .form-card { min-height: 0; overscroll-behavior-y: contain; }
 }
 .register-page .auth-footer { margin-bottom: 0; }
 
@@ -958,11 +968,14 @@ a.review-card:focus-visible { outline-offset: 2px; }
   .dialog-sheet[open] { animation: sheet-in 360ms cubic-bezier(.32, .72, 0, 1); }
 
   /* ---------- Auth ---------- */
-  .auth { height: auto; min-height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
-  .auth .container { justify-content: center; padding-block: var(--s2) max(var(--s3), env(safe-area-inset-bottom, 0px)); }
-  .auth .form-card { margin-block: 0; padding: 0; background: transparent; border-radius: 0; box-shadow: none; overflow: visible; }
+  .auth .container { padding-block: var(--s2) max(var(--s3), env(safe-area-inset-bottom, 0px)); }
+  .auth .form-card { padding: 0; background: transparent; border-radius: 0; box-shadow: none; }
   .auth .auth-heading { margin-bottom: var(--s3); font-size: var(--fs-large-title); text-align: start; }
   .auth .auth-footer { margin-top: var(--s3); }
+  .login-page .auth-footer a { display: inline-flex; align-items: center; min-height: var(--control-h); }
+  .register-page { grid-template-rows: auto minmax(0, 1fr); }
+  .register-page .container { justify-content: center; min-height: 0; }
+  .register-page .form-card { min-height: 0; margin-block: 0; }
   .register-page .field-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* ---------- Passenger home: full-screen map, cards float above it (Apple Maps / Uber) ---------- */
@@ -1264,6 +1277,15 @@ a.review-card:focus-visible { outline-offset: 2px; }
   .auth legend { margin-bottom: var(--s05); }
   .auth button[type=submit] { margin-top: 0; }
   .auth .auth-footer { margin-block: var(--s15) 0; }
+}
+@media (max-height: 520px) {
+  .login-page .topbar { position: static; }
+  .login-page .topbar .in { min-height: var(--control-h); }
+  .login-page .form-card { padding-block: var(--s15); }
+  .login-page .auth-heading { margin-bottom: var(--s15); }
+  .login-page .form-stack { row-gap: var(--s15); }
+  .login-page button[type=submit] { margin-top: 0; }
+  .login-page .auth-footer { margin-top: var(--s15); }
 }
 @media (max-width: 400px) {
   :is(.dispatch-header, .driver-vehicle-summary) .feature-icon { display: none; }
