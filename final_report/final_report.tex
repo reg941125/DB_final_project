@@ -58,7 +58,6 @@
 }
 
 
-\renewcommand{\abstractname}{\bf 摘要}
 \renewcommand{\tablename}{表}
 \renewcommand{\figurename}{圖}
 \renewcommand{\lstlistingname}{程式碼}
@@ -77,16 +76,12 @@
 
 \begin{center}
 \textbf{\Large 資料庫管理（115-1） \\[5pt]
-期末專案完整報告：以 H3 網格媒合的即時叫車系統} \\[10pt]
+期末專案：以 H3 網格媒合的即時叫車系統} \\[10pt]
 第 20 組 \\
 B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜睿喆 \\
 2026 年 12 月 14 日 \\
 \href{https://github.com/reg941125/DB_final_project}{GitHub 專案連結}、\href{https://www.youtube.com/}{展示影片連結}% TODO: 換成展示影片的 YouTube 連結
 \end{center}
-
-\begin{abstract}
-\noindent 本系統是一個以 H3 六邊形網格媒合乘客與司機的即時叫車平台。乘客設定上下車點後，系統由近到遠逐圈通知附近可接單的司機，並以列鎖保證一筆請求只會被一位司機承接；司機可管理車輛、接單並依序回報行程進度，雙方完成後互相評價。系統僅提供現金付款，行程完成時自動建立一筆現金收款紀錄。系統以 PostgreSQL 保存交易資料、Redis 保存會自動過期的司機即時位置、MongoDB 保存定位、查車與派單的行為事件，供區域供需分析使用。
-\end{abstract}
 
 % ============================================================
 \section{系統分析}
