@@ -80,7 +80,7 @@
 第 20 組 \\
 B13705004 蔡仁瑋、B13705005 宋宇倫、B13705011 陳芃慈、B13705052 姜睿喆 \\
 2026 年 12 月 14 日 \\
-\href{https://github.com/reg941125/DB_final_project}{GitHub 專案連結}、\href{https://www.youtube.com/}{展示影片連結}% TODO: 換成展示影片的 YouTube 連結
+\href{https://github.com/reg941125/DB_final_project}{GitHub 專案連結}、\href{https://youtu.be/9kvBNeEQV6M}{展示影片連結}
 \end{center}
 
 % ============================================================
@@ -438,9 +438,9 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 
 \textbf{Redis：司機即時位置。}司機上線後持續回報即時位置，媒合只需要每位司機最新且尚未過期的位置，因此本系統使用 Redis 保存經緯度及更新時間，並設定 60 秒 TTL。若改用 PostgreSQL 保存頻繁變動的位置，每次回報都是一次 \code{UPDATE}，還需要另外管理過期資料。Redis 的設計如下：key 為 \code{ride_hailing:<資料庫名稱>:driver:location:<driver_id>}，value 是含經緯度與更新時間的 JSON，寫入時設定 60 秒的 TTL，過期就自動消失。媒合時先從 PostgreSQL 取出可接單司機的代號，再用一次 \code{MGET} 取得他們的位置並計算所在網格。
 
-\textbf{MongoDB：叫車行為事件。}我們把查車與派單的過程存在 MongoDB 的 \code{booking_events} collection，用來分析各區域的供需狀況。這些資料適合 NoSQL 的原因是：(1) 事件只會新增、不會修改，數量隨每次查車、每一圈搜尋、每次定位回報快速增加，但不需要參與叫車交易；(2) 不同事件需要的欄位不同，例如查車事件有候選司機數，搜尋事件有搜尋半徑，位置事件有司機代號，若放在關聯式資料庫，要嘛每種事件一張表，要嘛一張表有大量空值，文件資料庫則讓每種事件只存自己的欄位；(3) 主要用途是依網格彙總的分析，正好適合 MongoDB 的 aggregation pipeline。表 \ref{tab:events} 列出所有事件種類，程式碼 \ref{lst:mongodoc} 是一位乘客查車、叫車到媒合成功的三份文件。
+\textbf{MongoDB：叫車行為事件。}我們把查車與派單的過程存在 MongoDB 的 \code{booking_events} collection，用來分析各區域的供需狀況。
 
-\begin{table}[!htb]\centering\small
+\begin{table}[H]\centering\small
 \adjustbox{max width=\columnwidth}{\begin{tabular}{ll}
 \toprule
 \code{event_type} & 主要欄位 \\
@@ -456,6 +456,9 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \label{tab:events}
 \end{table}
 
+這些資料適合 NoSQL 的原因是：(1) 事件只會新增、不會修改，數量隨每次查車、每一圈搜尋、每次定位回報快速增加，但不需要參與叫車交易；(2) 不同事件需要的欄位不同，例如查車事件有候選司機數，搜尋事件有搜尋半徑，位置事件有司機代號，若放在關聯式資料庫，要嘛每種事件一張表，要嘛一張表有大量空值，文件資料庫則讓每種事件只存自己的欄位；(3) 主要用途是依網格彙總的分析，正好適合 MongoDB 的 aggregation pipeline。表 \ref{tab:events} 列出所有事件種類，程式碼 \ref{lst:mongodoc} 是一位乘客查車、叫車到媒合成功的三份文件。
+
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}[language={}, caption={booking\_events 中的文件（\_id 為事件 UUID，此處縮寫）}, label={lst:mongodoc}]
 { _id: "00083492-...", event_type: "availability_searched", passenger_id: 2581,
   pickup_h3: "884ba56965fffff", search_radius: 3, candidate_count: 4,
@@ -465,6 +468,7 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 { _id: "fc7f931a-...", event_type: "matched", request_id: 258944, driver_id: 3410,
   trip_id: 231916, pickup_h3: "884ba56965fffff", ... }
 \end{lstlisting}
+\end{minipage}
 
 \textbf{如何保證事件與交易一致：transactional outbox。}如果後端在 PostgreSQL 交易提交後才寫 MongoDB，兩者之間一旦當機，就會出現「有請求卻沒有事件」；反過來先寫 MongoDB，交易若 \code{ROLLBACK}，又會留下根本沒發生的事件。因此後端不直接寫 MongoDB，而是把事件 \code{INSERT} 到 PostgreSQL 的 \code{analytics_outbox}，和叫車、接單等業務寫入放在同一筆交易中，一起提交或一起撤回。之後由 \code{analytics_cli.py sync} 批次讀出尚未同步的事件、以事件 UUID 為 \code{_id} 在 MongoDB 做 upsert，再把 outbox 標記為已同步（第 \ref{subsection:transaction} 節）。同步可以排程執行，MongoDB 暫時無法連線也不影響叫車，之後重跑即可，而 upsert 讓重複同步也不會產生重複文件。（只有一次性匯入的模擬歷史資料由 \code{seed_bulk.py} 直接批次寫入 MongoDB。）我們在 \code{search_id}、\code{request_id} 與 \code{(event_type, pickup_h3)} 上建立索引，加速分析中的 \texttt{\$lookup} 與篩選。
 
@@ -474,17 +478,9 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \subsection{資料庫建置方式及資料來源說明}
 \label{subsection:data}
 
-表 \ref{tab:data} 統計 2025 年 12 月 13 日至 2026 年 12 月 12 日的雙北歷史模擬資料。GitHub 的 \code{backup/} 另存專案的資料庫備份。專案使用以下資料生成腳本：
-\begin{itemize}
-\item \code{seed.py}：展示用的 7 個帳號（乘客、司機與雙重身分），座標為台北的真實地點。
-\item \code{seed_bulk.py}：模擬 3,000 位乘客、340 位司機，產生 257,303 筆叫車。\textbf{需求}涵蓋雙北 24 個熱點，依住宅、商辦與夜生活設定權重，並模擬平日早晚尖峰、週末、雨天及平台成長。乘客有住家與工作地點，活躍度呈對數常態分布，約四分之一設有流失日期。\textbf{供給}方面，司機有不同班別、基地與接單率，載客後停在下車點附近。模擬以 H3 擴圈產生派單、行程及 MongoDB 事件。最終 85.7\% 的請求為媒合、8.1\% 為附近無司機、6.2\% 為取消。關聯資料以 \code{COPY} 匯入 PostgreSQL，事件直接批次匯入 MongoDB。
-\item \code{analysis/generate_activity.py}：直接呼叫網站使用的 \code{services} 模組，預設由 150 位乘客與 90 位司機模擬 1,500 次瀏覽或叫車，涵蓋派單通知、付款、評價及 outbox 同步。
-\end{itemize}
-本批 220,619 筆付款都是已完成行程的現金收款。司機即時位置由 Redis 管理，MongoDB 保存司機定位行為事件。
+表 \ref{tab:data} 統計 2025 年 12 月 13 日至 2026 年 12 月 12 日的雙北歷史模擬資料。GitHub 的 \code{backup/} 另存專案的資料庫備份。
 
-此外，\code{simulate_drivers.py} 可在展示時建立模擬司機帳號與車輛、管理其上下線狀態，並讓數十位司機沿固定路線移動，持續更新 Redis 中的即時位置。
-
-\begin{table}[!htb]\centering\small
+\begin{table}[H]\centering\small
 \adjustbox{max width=\columnwidth}{\begin{tabular}{lr|lr}
 \toprule
 資料表 & 筆數 & 資料表 & 筆數 \\
@@ -500,6 +496,16 @@ POST & \code{/api/driver/location} & 司機回報位置 \\
 \caption{本批歷史模擬的資料表與事件筆數}
 \label{tab:data}
 \end{table}
+
+專案使用以下資料生成腳本：
+\begin{itemize}
+\item \code{seed.py}：展示用的 7 個帳號（乘客、司機與雙重身分），座標為台北的真實地點。
+\item \code{seed_bulk.py}：模擬 3,000 位乘客、340 位司機，產生 257,303 筆叫車。\textbf{需求}涵蓋雙北 24 個熱點，依住宅、商辦與夜生活設定權重，並模擬平日早晚尖峰、週末、雨天及平台成長。乘客有住家與工作地點，活躍度呈對數常態分布，約四分之一設有流失日期。\textbf{供給}方面，司機有不同班別、基地與接單率，載客後停在下車點附近。模擬以 H3 擴圈產生派單、行程及 MongoDB 事件。最終 85.7\% 的請求為媒合、8.1\% 為附近無司機、6.2\% 為取消。關聯資料以 \code{COPY} 匯入 PostgreSQL，事件直接批次匯入 MongoDB。
+\item \code{analysis/generate_activity.py}：直接呼叫網站使用的 \code{services} 模組，預設由 150 位乘客與 90 位司機模擬 1,500 次瀏覽或叫車，涵蓋派單通知、付款、評價及 outbox 同步。
+\end{itemize}
+本批 220,619 筆付款都是已完成行程的現金收款。司機即時位置由 Redis 管理，MongoDB 保存司機定位行為事件。
+
+此外，\code{simulate_drivers.py} 可在展示時建立模擬司機帳號與車輛、管理其上下線狀態，並讓數十位司機沿固定路線移動，持續更新 Redis 中的即時位置。
 
 % ------------------------------------------------------------
 \subsection{重要功能及對應的 SQL 指令}
@@ -532,9 +538,9 @@ VALUES (258944, 3410);
 COMMIT;
 \end{lstlisting}
 
-\enlargethispage{\baselineskip}
+\enlargethispage{2\baselineskip}
 \item \textbf{司機接單}：司機 3410 接受請求 258944。先鎖住請求，確認通知仍有效、請求仍在媒合中，再鎖住司機確認他可接單、取得他的使用中車輛，然後一次完成：接受這筆通知、讓其他通知逾時、請求改為已媒合、司機改為任務中、建立行程並記錄事件。若有兩位司機同時接單，第二位會停在 \code{FOR UPDATE} 等待，取得鎖後看到請求已是 \code{matched} 而被拒絕（第 \ref{subsection:concurrency} 節）。司機拒絕時只更新自己的通知，若這一輪已無人待回應，就在同一筆交易中擴大搜尋（同第 4 項）。
-\begin{lstlisting}[caption={司機接單}, label={lst:accept}]
+\begin{lstlisting}[caption={司機接單}, label={lst:accept}, lineskip=-0.8pt]
 BEGIN;
 SELECT * FROM ride_request WHERE request_id = 258944 FOR UPDATE;
 SELECT * FROM dispatch_notification WHERE request_id = 258944 AND driver_id = 3410;
@@ -892,7 +898,6 @@ def create_request(db, locations, passenger_id, plat, plng, dlat, dlng, search_i
 \textbf{驗證。}我們寫了 \code{analysis/concurrency_demo.py}，以多個執行緒、各自的資料庫連線，在同一瞬間（以 barrier 同步）送出衝突的操作。10 位司機同時接受同一筆請求，結果只有 1 位成功、9 位收到「此請求已無法回應」，資料庫中該請求只有 1 筆行程、1 位司機是任務中；同一位乘客同時送出 10 筆叫車，同樣只有 1 筆成功，其餘 9 筆收到「您已有一筆尚未完成的叫車請求」。最慢的一筆在 100 毫秒內完成，測試後也能正常建立新請求。
 
 % ============================================================
-\clearpage
 \section{分工資訊}
 
 \begin{table}[!htb]\centering\small
